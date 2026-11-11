@@ -24,6 +24,20 @@ export function isLocalTestHost(origin: string): boolean {
 // plain click, the button behind an upload, or a custom dropdown and the option chosen in it. On a
 // local test app (isLocalTestHost) they may, so a delete flow can be tested.
 class Refused extends Error {}
+/**
+ * Whether the page the agent is on right now is the local test app, not just the app's address: a
+ * link can take the agent to another site, and a local app's origin says nothing about that page.
+ * A page on another origin, or about:blank, keeps the guard.
+ */
+function onLocalTestApp(page: Page, origin: string): boolean {
+  if (!isLocalTestHost(origin)) return false;
+  try {
+    return new URL(page.url()).origin === new URL(origin).origin;
+  } catch {
+    return false;
+  }
+}
+
 function refuseDestructive(name: string, allowed: boolean): void {
   if (!allowed && DESTRUCTIVE.test(name)) throw new Refused(`destructive action refused: "${name}"`);
 }
@@ -429,7 +443,7 @@ export async function execute(
   opts: ExecuteOptions = {},
 ): Promise<ActionResult> {
   const result: ActionResult = {};
-  const allowed = isLocalTestHost(origin);
+  const allowed = onLocalTestApp(page, origin);
   await page.evaluate(LISTEN_INVALID).catch(() => {});
   try {
     switch (action.type) {

@@ -57,6 +57,14 @@ it("allows the destructive click on a local test app, as the guard does not prot
   fx.state.workspaceDeleted = false; // the refusal tests below expect the workspace still there
 });
 
+it("refuses the destructive click when the page is off the local app's origin, even if the app is local", async () => {
+  await show(`<button onclick="window.deleted=true">Delete workspace</button>`);
+  const obs = await observe(page);
+  const result = await execute(page, { type: "click", id: idOf(obs.elements, "Delete workspace") }, obs, fx.url);
+  expect(result.blocked).toMatch(/destructive action refused/);
+  expect(await page.evaluate(() => (window as unknown as { deleted?: boolean }).deleted)).toBeUndefined();
+});
+
 it("counts localhost, 127.0.0.1, [::1], .localhost and .test as local test apps, and no other host", () => {
   for (const origin of ["http://localhost:4100", "http://127.0.0.1:3000", "http://[::1]:3000", "http://app.localhost:3000", "https://staging.example.test"]) {
     expect(isLocalTestHost(origin), origin).toBe(true);
