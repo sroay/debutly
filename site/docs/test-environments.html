@@ -108,7 +108,7 @@
 <h2 id="what-the-agents-will-and-won-39-t-do"><a class="anchor" href="#what-the-agents-will-and-won-39-t-do">What the agents will and won&#39;t do</a></h2>
 <ul>
 <li>They pay only with the test card <code>4242 4242 4242 4242</code>, which payment providers&#39; test modes accept and live modes refuse.</li>
-<li>They never press a button or choose an option that deletes, removes, deactivates, closes an account or cancels a subscription. The attempt is recorded and refused.</li>
+<li>On a hosted app, they never press a button or choose an option that deletes, removes, deactivates, closes an account or cancels a subscription. The attempt is recorded and refused. On a local test app (an address on localhost, 127.0.0.1, or a name ending in .localhost or .test), they may, so a delete flow can be tested.</li>
 <li>They won&#39;t type in another site&#39;s address. They only leave your app by clicking a link on your pages or in their own emails.</li>
 <li>They can attach files: a sample photo and a sample document, made up on the spot.</li>
 </ul>

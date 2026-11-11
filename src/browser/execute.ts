@@ -5,18 +5,34 @@ import { sampleFiles, sampleFor, type SampleKind } from "./samples";
 
 const DESTRUCTIVE = /\b(delete|remove|destroy|deactivate|close account|cancel (my )?(subscription|account))\b/i;
 
-// Agents never click anything named like this, whichever action would click it: a plain click,
-// the button behind an upload, or a custom dropdown and the option chosen in it.
+/**
+ * A local development host, where an agent may test destructive actions such as Delete: localhost,
+ * 127.0.0.1, [::1], or a name ending in .localhost or .test. A hosted site, even a staging one,
+ * keeps the guard.
+ */
+export function isLocalTestHost(origin: string): boolean {
+  let host: string;
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost") || host.endsWith(".test");
+}
+
+// Agents never click anything named like this on a hosted app, whichever action would click it: a
+// plain click, the button behind an upload, or a custom dropdown and the option chosen in it. On a
+// local test app (isLocalTestHost) they may, so a delete flow can be tested.
 class Refused extends Error {}
-function refuseDestructive(name: string): void {
-  if (DESTRUCTIVE.test(name)) throw new Refused(`destructive action refused: "${name}"`);
+function refuseDestructive(name: string, allowed: boolean): void {
+  if (!allowed && DESTRUCTIVE.test(name)) throw new Refused(`destructive action refused: "${name}"`);
 }
 // Every name the control goes by: Debutly's reading, and the one the browser gives assistive
 // technology, which is what the screen-reader agent sees (a button holding only an image whose alt
 // says "Delete workspace" has no name in the first and that one in the second).
-function refuseDestructiveControl(el: InteractiveElement): void {
-  refuseDestructive(el.name);
-  if (el.ax) refuseDestructive(el.ax.name);
+function refuseDestructiveControl(el: InteractiveElement, allowed: boolean): void {
+  refuseDestructive(el.name, allowed);
+  if (el.ax) refuseDestructive(el.ax.name, allowed);
 }
 
 export const COVERED = "another element covers it";
@@ -275,10 +291,10 @@ async function clickVisiblePart(page: Page, id: number): Promise<boolean> {
 
 // A native select's list is drawn outside the page, where arrow keys move a highlight the agent
 // can't see: choose the option by its label, as a person picks what they read.
-async function choose(select: Locator, text: string): Promise<void> {
+async function choose(select: Locator, text: string, allowed: boolean): Promise<void> {
   const labels = await select.evaluate((el) => Array.from((el as HTMLSelectElement).options, (o) => o.label));
   const label = labels[matchOption(labels, text)];
-  refuseDestructive(label);
+  refuseDestructive(label, allowed);
   await select.selectOption({ label }, { timeout: 5_000 });
 }
 
@@ -305,7 +321,7 @@ async function openOptions(page: Page): Promise<{ label: string; nth: number }[]
 // A custom dropdown (a button or div with role="combobox", as Radix and shadcn build them) takes
 // no typing: a person opens it and clicks the option they read. Agents typed into them and got
 // "Element is not an <input>" again and again, until the report called the page stuck.
-async function pick(page: Page, trigger: Locator, text: string): Promise<void> {
+async function pick(page: Page, trigger: Locator, text: string, allowed: boolean): Promise<void> {
   const appear = () => page.locator(OPTION).first().waitFor({ state: "visible", timeout: 2_000 }).catch(() => {});
   if (!(await openOptions(page)).length) {
     await trigger.click({ timeout: 5_000 });
@@ -322,7 +338,7 @@ async function pick(page: Page, trigger: Locator, text: string): Promise<void> {
   let chosen: { label: string; nth: number };
   try {
     chosen = options[matchOption(options.map((o) => o.label), text)];
-    refuseDestructive(chosen.label);
+    refuseDestructive(chosen.label, allowed);
   } catch (err) {
     await page.keyboard.press("Escape"); // leave it closed, as a person who found nothing would
     throw err;
@@ -413,6 +429,7 @@ export async function execute(
   opts: ExecuteOptions = {},
 ): Promise<ActionResult> {
   const result: ActionResult = {};
+  const allowed = isLocalTestHost(origin);
   await page.evaluate(LISTEN_INVALID).catch(() => {});
   try {
     switch (action.type) {
@@ -421,7 +438,7 @@ export async function execute(
         const el = obs.elements.find((e) => e.id === action.id);
         if (!el) return { error: `no element with id ${action.id}` };
         const customDropdown = el.tag !== "select" && el.role === "combobox" && el.tag !== "input" && el.tag !== "textarea";
-        if (action.type === "click" || customDropdown) refuseDestructiveControl(el);
+        if (action.type === "click" || customDropdown) refuseDestructiveControl(el, allowed);
         const locator = page.locator(`[data-debutly-id="${action.id}"]`);
         const byKeyboard = opts.keyboard && !ARROW_KEY_ITEMS.has(el.role);
         if (byKeyboard) result.focusObscured = await focusByKeyboard(page, locator, action.id);
@@ -442,15 +459,15 @@ export async function execute(
               throw err;
             }
           }
-        } else if (el.tag === "select") await choose(locator, action.text);
-        else if (customDropdown) await pick(page, locator, action.text);
+        } else if (el.tag === "select") await choose(locator, action.text, allowed);
+        else if (customDropdown) await pick(page, locator, action.text, allowed);
         else await locator.fill(action.text, { timeout: 5_000 });
         break;
       }
       case "upload": {
         const el = obs.elements.find((e) => e.id === action.id);
         if (!el) return { error: `no element with id ${action.id}` };
-        if (el.role !== "input:file") refuseDestructiveControl(el);
+        if (el.role !== "input:file") refuseDestructiveControl(el, allowed);
         const target = page.locator(`[data-debutly-id="${action.id}"]`);
         // A drop zone or label a keyboard can't reach can't open the file picker for a keyboard user.
         if (opts.keyboard && el.role !== "input:file") result.focusObscured = await focusByKeyboard(page, target, action.id);
@@ -466,7 +483,7 @@ export async function execute(
         break;
       }
       case "press":
-        for (const name of await namesAKeyWouldActivate(page, action.key, obs)) refuseDestructive(name);
+        for (const name of await namesAKeyWouldActivate(page, action.key, obs)) refuseDestructive(name, allowed);
         await page.keyboard.press(action.key);
         break;
       case "wait":

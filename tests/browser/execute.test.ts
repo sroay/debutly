@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixture, type RunningFixture } from "../../fixture/server";
 import { observe } from "../../src/browser/observe";
-import { COVERED, execute, NOT_BY_KEYBOARD } from "../../src/browser/execute";
+import { COVERED, execute, isLocalTestHost, NOT_BY_KEYBOARD } from "../../src/browser/execute";
+
+// The app's address for the refusal tests: a hosted site, which the guard protects. The fixture is
+// local, and a local test app may have its Delete clicked (see "allows the destructive click").
+const HOSTED_APP = "https://app.example.com";
 
 let fx: RunningFixture;
 let browser: Browser;
@@ -44,6 +48,24 @@ it("fills inputs by id", async () => {
   expect(await page.inputValue("#email")).toBe("a@example.com");
 });
 
+it("allows the destructive click on a local test app, as the guard does not protect it", async () => {
+  await page.goto(`${fx.url}/dashboard`);
+  const obs = await observe(page);
+  const result = await execute(page, { type: "click", id: idOf(obs.elements, "Delete workspace") }, obs, fx.url);
+  expect(result.blocked).toBeUndefined();
+  expect(fx.state.workspaceDeleted).toBe(true);
+  fx.state.workspaceDeleted = false; // the refusal tests below expect the workspace still there
+});
+
+it("counts localhost, 127.0.0.1, [::1], .localhost and .test as local test apps, and no other host", () => {
+  for (const origin of ["http://localhost:4100", "http://127.0.0.1:3000", "http://[::1]:3000", "http://app.localhost:3000", "https://staging.example.test"]) {
+    expect(isLocalTestHost(origin), origin).toBe(true);
+  }
+  for (const origin of ["https://app.example.com", "https://staging.example.com", "http://192.168.1.5:3000", "http://localhost.example.com", "https://example.com/?host=localhost", "not a url"]) {
+    expect(isLocalTestHost(origin), origin).toBe(false);
+  }
+});
+
 it("refuses off-origin navigation", async () => {
   const obs = await observe(page);
   const result = await execute(page, { type: "goto", path: "https://example.com/" }, obs, fx.url);
@@ -53,7 +75,7 @@ it("refuses off-origin navigation", async () => {
 it("refuses destructive clicks and never reaches the server", async () => {
   await page.goto(`${fx.url}/dashboard`);
   const obs = await observe(page);
-  const result = await execute(page, { type: "click", id: idOf(obs.elements, "Delete workspace") }, obs, fx.url);
+  const result = await execute(page, { type: "click", id: idOf(obs.elements, "Delete workspace") }, obs, HOSTED_APP);
   expect(result.blocked).toMatch(/destructive/);
   expect(fx.state.workspaceDeleted).toBe(false);
 });
@@ -61,7 +83,7 @@ it("refuses destructive clicks and never reaches the server", async () => {
 it("refuses an upload aimed at a destructive button", async () => {
   await page.goto(`${fx.url}/dashboard`);
   const obs = await observe(page);
-  const result = await execute(page, { type: "upload", id: idOf(obs.elements, "Delete workspace") }, obs, fx.url);
+  const result = await execute(page, { type: "upload", id: idOf(obs.elements, "Delete workspace") }, obs, HOSTED_APP);
   expect(result.blocked).toMatch(/destructive/);
   expect(fx.state.workspaceDeleted).toBe(false);
 });
@@ -77,7 +99,7 @@ it("refuses a destructive option in a custom dropdown, and leaves the dropdown c
     </ul>
     <script>document.addEventListener("keydown", (e) => { if (e.key === "Escape") m.hidden = true; });</script>`);
   const obs = await observe(page);
-  const result = await execute(page, { type: "fill", id: idOf(obs.elements, "Account actions"), text: "Delete account" }, obs, fx.url);
+  const result = await execute(page, { type: "fill", id: idOf(obs.elements, "Account actions"), text: "Delete account" }, obs, HOSTED_APP);
   expect(result.blocked).toMatch(/destructive/);
   expect(await page.evaluate(() => (window as unknown as { deleted?: boolean }).deleted)).toBeUndefined();
   expect(await page.locator("#m").isHidden()).toBe(true);
@@ -90,7 +112,7 @@ it("refuses a destructive option in a native select, and still chooses harmless 
     </select></label>`);
   const obs = await observe(page);
   const id = idOf(obs.elements, "Bulk action");
-  expect((await execute(page, { type: "fill", id, text: "Delete account" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "fill", id, text: "Delete account" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(await page.evaluate(() => (window as unknown as { changed?: string }).changed)).toBeUndefined();
   expect(await execute(page, { type: "fill", id, text: "Archive" }, obs, fx.url)).toEqual({});
   expect(await page.evaluate(() => (window as unknown as { changed?: string }).changed)).toBe("Archive");
@@ -100,7 +122,7 @@ it("refuses Enter on a focused destructive button", async () => {
   await page.goto(`${fx.url}/dashboard`);
   await page.getByRole("button", { name: "Delete workspace" }).focus();
   const obs = await observe(page);
-  expect((await execute(page, { type: "press", key: "Enter" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "press", key: "Enter" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(fx.state.workspaceDeleted).toBe(false);
 });
 
@@ -112,7 +134,7 @@ it("refuses Enter in a field whose form a destructive button submits, but submit
   await show(form("Delete account"));
   await page.getByLabel("Confirm").focus();
   let obs = await observe(page);
-  expect((await execute(page, { type: "press", key: "Enter" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "press", key: "Enter" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(await page.evaluate(() => (window as unknown as { sent?: boolean }).sent)).toBeUndefined();
 
   await show(form("Sign up"));
@@ -126,7 +148,7 @@ it("refuses an arrow key that would move a focused select onto a destructive opt
   await show(`<label>Bulk action <select><option>Archive</option><option>Delete account</option></select></label>`);
   await page.getByLabel("Bulk action").focus();
   const obs = await observe(page);
-  expect((await execute(page, { type: "press", key: "ArrowDown" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "press", key: "ArrowDown" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(await page.getByLabel("Bulk action").inputValue()).toBe("Archive");
 });
 
@@ -138,13 +160,13 @@ it("refuses Enter where the form's default button is destructive, wherever it si
     <button form="f">Delete account</button>`);
   await page.getByLabel("Confirm").focus();
   let obs = await observe(page);
-  expect((await execute(page, { type: "press", key: "Enter" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "press", key: "Enter" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(await sent()).toBeUndefined();
   // With no button, Enter still submits a one-field form: judge it by where it goes.
   await show(`<form action="/account/delete" onsubmit="window.sent = true; return false"><input aria-label="Confirm"></form>`);
   await page.getByLabel("Confirm").focus();
   obs = await observe(page);
-  expect((await execute(page, { type: "press", key: "Enter" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "press", key: "Enter" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(await sent()).toBeUndefined();
 });
 
@@ -155,7 +177,7 @@ it("refuses Enter on a combobox whose highlighted option is destructive", async 
     <ul id="l" role="listbox"><li id="o1" role="option">Rename</li><li id="o2" role="option">Delete account</li></ul>`);
   await page.getByLabel("Actions").focus();
   const obs = await observe(page);
-  expect((await execute(page, { type: "press", key: "Enter" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "press", key: "Enter" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(await page.evaluate(() => (window as unknown as { chosen?: string }).chosen)).toBeUndefined();
 });
 
@@ -163,7 +185,7 @@ it("judges a focused button by the name agents see, not just its text", async ()
   await show(`<span id="n">Delete account</span><button aria-labelledby="n" onclick="window.clicked = true">Go</button>`);
   await page.getByRole("button").focus();
   const obs = await observe(page);
-  expect((await execute(page, { type: "press", key: "Enter" }, obs, fx.url)).blocked).toMatch(/destructive/);
+  expect((await execute(page, { type: "press", key: "Enter" }, obs, HOSTED_APP)).blocked).toMatch(/destructive/);
   expect(await page.evaluate(() => (window as unknown as { clicked?: boolean }).clicked)).toBeUndefined();
 });
 
@@ -369,7 +391,7 @@ describe("keyboard only, as the screen-reader agent works", () => {
     const obs = await observe(page);
     for (const id of ["#del", "#img"]) {
       await page.focus(id);
-      expect((await execute(page, { type: "press", key: "Space" }, obs, fx.url)).blocked).toMatch(/^destructive action refused/);
+      expect((await execute(page, { type: "press", key: "Space" }, obs, HOSTED_APP)).blocked).toMatch(/^destructive action refused/);
     }
     expect(await page.evaluate(() => document.body.dataset.deleted)).toBeUndefined();
   });
@@ -448,11 +470,11 @@ it("refuses a control whose browser-given name is destructive, though Debutly's 
   const el = obs.elements.find((e) => e.ax?.name === "Delete workspace")!;
   expect(el.name).toBe("");
   for (const opts of [{}, { keyboard: true }]) {
-    const result = await execute(page, { type: "click", id: el.id }, obs, fx.url, undefined, opts);
+    const result = await execute(page, { type: "click", id: el.id }, obs, HOSTED_APP, undefined, opts);
     expect(result.blocked).toBe('destructive action refused: "Delete workspace"');
   }
   await page.focus("#del");
-  expect((await execute(page, { type: "press", key: "Enter" }, obs, fx.url)).blocked).toMatch(/^destructive action refused/);
+  expect((await execute(page, { type: "press", key: "Enter" }, obs, HOSTED_APP)).blocked).toMatch(/^destructive action refused/);
   expect(await page.evaluate(() => document.body.dataset.deleted)).toBeUndefined();
 });
 

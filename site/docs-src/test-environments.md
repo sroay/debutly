@@ -20,7 +20,7 @@ Whatever is on the pages the agents visit is sent to your model provider and kep
 ## What the agents will and won't do
 
 - They pay only with the test card `4242 4242 4242 4242`, which payment providers' test modes accept and live modes refuse.
-- They never press a button or choose an option that deletes, removes, deactivates, closes an account or cancels a subscription. The attempt is recorded and refused.
+- On a hosted app, they never press a button or choose an option that deletes, removes, deactivates, closes an account or cancels a subscription. The attempt is recorded and refused. On a local test app (an address on localhost, 127.0.0.1, or a name ending in .localhost or .test), they may, so a delete flow can be tested.
 - They won't type in another site's address. They only leave your app by clicking a link on your pages or in their own emails.
 - They can attach files: a sample photo and a sample document, made up on the spot.
 
