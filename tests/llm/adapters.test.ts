@@ -51,6 +51,20 @@ describe("OpenAiCompatibleLlm", () => {
     expect(init.headers.authorization).toBe("Bearer k");
   });
 
+  it("sends OpenRouter-only settings (reasoning, provider routing) to OpenRouter and to no other host", async () => {
+    const reply = () => new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+    const sent = async (baseUrl: string) => {
+      const fetchFn = vi.fn().mockImplementation(async () => reply());
+      await new OpenAiCompatibleLlm({ baseUrl, apiKey: "k", model: "m", fetchFn, reasoningEffort: "low", provider: { sort: "throughput" } }).complete(req);
+      return JSON.parse(fetchFn.mock.calls[0][1].body);
+    };
+    expect(await sent("https://openrouter.ai/api/v1")).toMatchObject({ reasoning: { effort: "low" }, provider: { sort: "throughput" } });
+    const other = await sent("https://generativelanguage.googleapis.com/v1beta/openai");
+    expect(other).not.toHaveProperty("reasoning");
+    expect(other).not.toHaveProperty("provider");
+    expect(other).not.toHaveProperty("usage");
+  });
+
   it("throws on HTTP errors without retrying", async () => {
     const fetchFn = vi.fn().mockResolvedValue(new Response("nope", { status: 401 }));
     const llm = new OpenAiCompatibleLlm({ baseUrl: "https://x.test/v1", apiKey: "k", model: "m", fetchFn });
