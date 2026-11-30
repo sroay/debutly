@@ -27,6 +27,28 @@ it("has a cautious stand-in price so --max-cost still guards a model without one
   expect(CAUTIOUS_PRICE.outputPerMTok).toBeGreaterThanOrEqual(25);
 });
 
+it("finds a model however the provider spells it", async () => {
+  const list = {
+    data: [
+      { id: "anthropic/claude-haiku-5.5:batch", pricing: { prompt: "0.00000005", completion: "0.00000025" } },
+      { id: "anthropic/claude-haiku-5.5", pricing: { prompt: "0.0000001", completion: "0.0000005" } },
+      ...catalogue.data,
+    ],
+  };
+  const fetchFn = vi.fn(async () => Response.json(list)) as unknown as typeof fetch;
+  // Gemini's own endpoint drops the vendor prefix; Anthropic's API writes the version with a dash.
+  expect(await fetchModelPrice("gemini-3.8-flash", fetchFn)).toEqual({ inputPerMTok: 0.75, outputPerMTok: 3.75 });
+  expect(await fetchModelPrice("claude-haiku-5-5", fetchFn)).toEqual({ inputPerMTok: 0.1, outputPerMTok: 0.5 });
+});
+
+it("finds a short name in the built-in table when offline", async () => {
+  const offline = vi.fn(async () => {
+    throw new Error("offline");
+  }) as unknown as typeof fetch;
+  expect(await fetchModelPrice("claude-haiku-4-5", offline)).toEqual({ inputPerMTok: 1, outputPerMTok: 5 });
+  expect(await fetchModelPrice("claude-opus-5", offline)).toEqual({ inputPerMTok: 5, outputPerMTok: 25 });
+});
+
 it("says the price is unknown rather than guessing", async () => {
   const fetchFn = vi.fn(async () => Response.json({ data: [] }));
   expect(await fetchModelPrice("someone/unknown-model", fetchFn as unknown as typeof fetch)).toBeNull();

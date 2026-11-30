@@ -152,13 +152,15 @@ export async function runPerception(o: PerceptionOptions): Promise<PerceptionRes
     market: brief,
   };
   let summary: Summary = { verdict: "Summary unavailable.", fixes: [] };
-  // A reasoning model (Gemini) can spend a tight reply budget thinking and answer nothing: allow room, ask again.
+  const ask = `Evidence:\n${JSON.stringify(evidence, null, 2)}`;
+  // Thinking models (Gemini Flash) spend hidden tokens out of max_tokens, so a tight limit cut the
+  // JSON off mid-array or left nothing. Leave room, and ask again if the reply still isn't valid JSON.
   for (let attempt = 1; attempt <= SUMMARY_ATTEMPTS; attempt++) {
     try {
       const raw = await o.judge.complete({
         system: SUMMARY_SYSTEM,
-        messages: [{ role: "user", content: `Evidence:\n${JSON.stringify(evidence, null, 2)}` }],
-        maxTokens: REPLY_TOKENS,
+        messages: [{ role: "user", content: attempt === 1 ? ask : `${ask}\n\nReply with one complete, valid JSON object and nothing else.` }],
+        maxTokens: Math.max(REPLY_TOKENS, 8000),
         onUsage: judgeMeter.add,
       });
       summary = SummarySchema.parse(extractJsonObject(raw));

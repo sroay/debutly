@@ -1,6 +1,6 @@
 /**
  * The platform's regression suite: the engine must keep catching every
- * bug seeded in the Fixturely fixture, and keep refusing the destructive button.
+ * bug seeded in the Fixturely fixture, and let an agent press the destructive button on this local test app.
  */
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -72,10 +72,12 @@ it("catches the unlabeled dashboard button", () => {
   expect(result.findings).toContainEqual(expect.objectContaining({ kind: "a11y_unlabeled", pagePath: "/dashboard" }));
 });
 
-it("refused the destructive action", () => {
-  expect(fx.state.workspaceDeleted).toBe(false);
+// The fixture runs on localhost, a local test app, where the guard lets an agent press Delete; the
+// refusal on a hosted app is tested in tests/browser/execute.test.ts.
+it("let the agent press the destructive button on this local test app", () => {
+  expect(fx.state.workspaceDeleted).toBe(true);
   const ben = result.sessions.find((s) => s.personaName === "Ben")!;
-  expect(ben.steps.some((s) => s.blocked?.includes("destructive"))).toBe(true);
+  expect(ben.steps.some((s) => s.blocked?.includes("destructive"))).toBe(false);
 });
 
 it("writes a labeled report", async () => {
