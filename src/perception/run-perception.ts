@@ -151,16 +151,22 @@ export async function runPerception(o: PerceptionOptions): Promise<PerceptionRes
     market: brief,
   };
   let summary: Summary = { verdict: "Summary unavailable.", fixes: [] };
-  try {
-    const raw = await o.judge.complete({
-      system: SUMMARY_SYSTEM,
-      messages: [{ role: "user", content: `Evidence:\n${JSON.stringify(evidence, null, 2)}` }],
-      maxTokens: 1500,
-      onUsage: judgeMeter.add,
-    });
-    summary = SummarySchema.parse(extractJsonObject(raw));
-  } catch (err) {
-    console.warn(`Launch Readiness summary unavailable: ${err instanceof Error ? err.message : err}`);
+  const ask = `Evidence:\n${JSON.stringify(evidence, null, 2)}`;
+  // Thinking models (Gemini Flash) spend hidden tokens out of max_tokens, so a tight limit cut the
+  // JSON off mid-array. Leave room, and ask once more if the reply still isn't valid JSON.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const raw = await o.judge.complete({
+        system: SUMMARY_SYSTEM,
+        messages: [{ role: "user", content: attempt === 1 ? ask : `${ask}\n\nReply with one complete, valid JSON object and nothing else.` }],
+        maxTokens: 8000,
+        onUsage: judgeMeter.add,
+      });
+      summary = SummarySchema.parse(extractJsonObject(raw));
+      break;
+    } catch (err) {
+      if (attempt === 2) console.warn(`Launch Readiness summary unavailable: ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   const navCost = nav.costUsd(o.price);

@@ -35,6 +35,23 @@ it("judges one version: ranked objections, intent, a summary grounded in counts,
   expect(summaryCall.messages[0].content).toContain('"buyers": 3');
 });
 
+it("asks for the summary again when the first reply is cut off", async () => {
+  let summaryCalls = 0;
+  const llm = new ScriptedLlm((req: LlmRequest) => {
+    if (req.system.includes("design realistic")) return JSON.stringify([buyer("Ann"), buyer("Bo"), buyer("Cy")]);
+    if (req.system.includes("Launch Readiness")) {
+      summaryCalls++;
+      // A thinking model that ran out of tokens mid-array, then a complete reply.
+      return summaryCalls === 1 ? JSON.stringify(summary).slice(0, 60) + "}" : JSON.stringify(summary);
+    }
+    return JSON.stringify(verdict);
+  });
+  const r = await runPerception({ llm, judge: llm, icp: "Agencies", product: "Acme", exhibitsByVariant: { main }, evaluators: 3, concurrency: 3 });
+  expect(summaryCalls).toBe(2);
+  expect(r.summary).toEqual(summary);
+  expect(llm.calls.find((c) => c.system.includes("Launch Readiness"))!.maxTokens).toBeGreaterThanOrEqual(8000);
+});
+
 it("runs an experiment pairwise and predicts the winner with its interval", async () => {
   const llm = scripted();
   const variantB: Exhibit[] = [{ id: "/pricing", kind: "pricing", title: "Pricing", text: "$39/month", elements: [] }];

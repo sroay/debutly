@@ -7,7 +7,7 @@ export interface OpenAiCompatibleOptions {
   model: string;
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
-  /** OpenRouter's unified reasoning control. Clicking through pages rarely needs deep thinking. */
+  /** How hard the model thinks: sent in OpenRouter's or the OpenAI shape, by host. Clicking through pages rarely needs deep thinking. */
   reasoningEffort?: string;
   /**
    * OpenRouter provider routing, passed through: e.g. {"order":["google-ai-studio/flex"]} for
@@ -45,7 +45,13 @@ export class OpenAiCompatibleLlm implements LlmClient {
         model: this.opts.model,
         max_tokens: maxTokens,
         messages: [{ role: "system", content: req.system }, ...req.messages],
-        ...(this.opts.reasoningEffort ? { reasoning: { effort: this.opts.reasoningEffort } } : {}),
+        // OpenRouter's field is `reasoning: {effort}`; everyone else (OpenAI, Gemini's OpenAI
+        // endpoint) takes `reasoning_effort` and refuses the whole request on an unknown field.
+        ...(this.opts.reasoningEffort
+          ? openRouter
+            ? { reasoning: { effort: this.opts.reasoningEffort } }
+            : { reasoning_effort: this.opts.reasoningEffort }
+          : {}),
         ...(this.opts.provider ? { provider: this.opts.provider } : {}),
         // OpenRouter then reports what each request actually cost.
         ...(openRouter ? { usage: { include: true } } : {}),

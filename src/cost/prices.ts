@@ -1,16 +1,35 @@
 import type { ModelPrice } from "../llm/meter";
 
-// USD per million tokens, from OpenRouter's model list on 2026-09-28. Used when it can't be reached.
+// USD per million tokens, from OpenRouter's model list (2026-09-28; 5.5 models 2026-11-30). Used when it can't be reached.
 const KNOWN: Record<string, ModelPrice> = {
-  "google/gemini-3.8-flash": { inputPerMTok: 0.75, outputPerMTok: 3.75 },
+  "google/gemini-3.8-flash": { inputPerMTok: 0.825, outputPerMTok: 4.125 },
   "z-ai/glm-5.3-flash": { inputPerMTok: 0.15, outputPerMTok: 0.5 },
   "deepseek/deepseek-v4-flash": { inputPerMTok: 0.079, outputPerMTok: 0.159 },
   "anthropic/claude-haiku-4.5": { inputPerMTok: 1, outputPerMTok: 5 },
-  "claude-haiku-4-5": { inputPerMTok: 1, outputPerMTok: 5 },
+  "anthropic/claude-haiku-5.5": { inputPerMTok: 0.1, outputPerMTok: 0.5 },
   "anthropic/claude-sonnet-5": { inputPerMTok: 2, outputPerMTok: 10 },
+  "anthropic/claude-sonnet-5.5": { inputPerMTok: 2, outputPerMTok: 10 },
   "anthropic/claude-opus-5": { inputPerMTok: 5, outputPerMTok: 25 },
-  "claude-opus-5": { inputPerMTok: 5, outputPerMTok: 25 },
+  "anthropic/claude-opus-5.5": { inputPerMTok: 4, outputPerMTok: 20 },
 };
+
+/**
+ * One spelling for a model however a provider names it: no vendor prefix, lower case, and version
+ * dots as dashes. So OpenRouter's "anthropic/claude-haiku-5.5", Anthropic's "claude-haiku-5-5" and
+ * Gemini's own "gemini-3.8-flash" find the same price as their OpenRouter ids.
+ */
+export function modelKey(model: string): string {
+  return model.toLowerCase().replace(/^.*\//, "").replace(/(\d)\.(\d)/g, "$1-$2");
+}
+
+/** The entry for `model` in a list of ids: the exact id first, else the same model under another spelling. */
+function pick<T>(entries: [string, T][], model: string): T | undefined {
+  const exact = entries.find(([id]) => id === model);
+  if (exact) return exact[1];
+  const key = modelKey(model);
+  // Batch and other ":variant" prices are not what a live run pays.
+  return entries.find(([id]) => !id.includes(":") && modelKey(id) === key)?.[1];
+}
 
 /** A model's price per million tokens: OpenRouter's live list, then the table above, else null (unknown). */
 export async function fetchModelPrice(model: string, fetchFn: typeof fetch = fetch): Promise<ModelPrice | null> {
@@ -18,7 +37,7 @@ export async function fetchModelPrice(model: string, fetchFn: typeof fetch = fet
     const res = await fetchFn("https://openrouter.ai/api/v1/models");
     if (res.ok) {
       const { data = [] } = (await res.json()) as { data?: { id: string; pricing?: { prompt?: string; completion?: string } }[] };
-      const pricing = data.find((m) => m.id === model)?.pricing;
+      const pricing = pick(data.map((m) => [m.id, m.pricing] as [string, typeof m.pricing]), model);
       const input = Number(pricing?.prompt);
       const output = Number(pricing?.completion);
       if (Number.isFinite(input) && Number.isFinite(output) && pricing) {
@@ -28,5 +47,5 @@ export async function fetchModelPrice(model: string, fetchFn: typeof fetch = fet
   } catch {
     // Offline or blocked: fall through to the table.
   }
-  return KNOWN[model] ?? null;
+  return pick(Object.entries(KNOWN), model) ?? null;
 }

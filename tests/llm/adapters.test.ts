@@ -109,8 +109,18 @@ describe("OpenAiCompatibleLlm", () => {
     await new OpenAiCompatibleLlm({ baseUrl: "https://x.test/v1", apiKey: "k", model: "m", fetchFn, reasoningEffort: "low" }).complete(req);
     await new OpenAiCompatibleLlm({ baseUrl: "https://x.test/v1", apiKey: "k", model: "m", fetchFn }).complete(req);
     const bodies = fetchFn.mock.calls.map((c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string));
-    expect(bodies[0].reasoning).toEqual({ effort: "low" });
+    expect(bodies[0].reasoning_effort).toBe("low");
+    expect(bodies[0]).not.toHaveProperty("reasoning");
     expect(bodies[1]).not.toHaveProperty("reasoning");
+    expect(bodies[1]).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("uses OpenRouter's reasoning field only on OpenRouter", async () => {
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 }));
+    await new OpenAiCompatibleLlm({ baseUrl: "https://openrouter.ai/api/v1", apiKey: "k", model: "m", fetchFn, reasoningEffort: "low" }).complete(req);
+    const body = JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.reasoning).toEqual({ effort: "low" });
+    expect(body).not.toHaveProperty("reasoning_effort");
   });
 
   it("treats a missing reply as empty text", async () => {
