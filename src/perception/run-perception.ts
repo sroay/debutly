@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Meter, type ModelPrice } from "../llm/meter";
-import type { LlmClient } from "../llm/types";
+import { OutOfCreditsError, type LlmClient } from "../llm/types";
 import { generatePersonas } from "../persona/generate";
 import type { NewPrediction } from "../store/predictions";
 import type { Finding, Persona } from "../types";
@@ -8,11 +8,12 @@ import { extractJsonObject } from "../util/json";
 import { mapWithConcurrency } from "../util/pool";
 import { aggregatePairs, aggregateVerdicts, rankObjections, type PairAggregate, type VerdictAggregate } from "./aggregate";
 import { comparePair, type PairJudgment } from "./compare";
-import { evaluate, type Verdict } from "./evaluate";
+import { evaluate, REPLY_TOKENS, type Verdict } from "./evaluate";
 import type { Exhibit } from "./exhibits";
 import { marketBrief, type MarketContext } from "./market-context";
 
 const PERSONA_BATCH = 25;
+const SUMMARY_ATTEMPTS = 3;
 
 export interface PerceptionOptions {
   /** Cheap model for the evaluators. */
@@ -151,16 +152,24 @@ export async function runPerception(o: PerceptionOptions): Promise<PerceptionRes
     market: brief,
   };
   let summary: Summary = { verdict: "Summary unavailable.", fixes: [] };
-  try {
-    const raw = await o.judge.complete({
-      system: SUMMARY_SYSTEM,
-      messages: [{ role: "user", content: `Evidence:\n${JSON.stringify(evidence, null, 2)}` }],
-      maxTokens: 1500,
-      onUsage: judgeMeter.add,
-    });
-    summary = SummarySchema.parse(extractJsonObject(raw));
-  } catch (err) {
-    console.warn(`Launch Readiness summary unavailable: ${err instanceof Error ? err.message : err}`);
+  // A reasoning model (Gemini) can spend a tight reply budget thinking and answer nothing: allow room, ask again.
+  for (let attempt = 1; attempt <= SUMMARY_ATTEMPTS; attempt++) {
+    try {
+      const raw = await o.judge.complete({
+        system: SUMMARY_SYSTEM,
+        messages: [{ role: "user", content: `Evidence:\n${JSON.stringify(evidence, null, 2)}` }],
+        maxTokens: REPLY_TOKENS,
+        onUsage: judgeMeter.add,
+      });
+      summary = SummarySchema.parse(extractJsonObject(raw));
+      break;
+    } catch (err) {
+      if (err instanceof OutOfCreditsError) {
+        console.warn(`Launch Readiness summary unavailable: ${err.message}`);
+        break;
+      }
+      if (attempt === SUMMARY_ATTEMPTS) console.warn(`Launch Readiness summary unavailable: ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   const navCost = nav.costUsd(o.price);

@@ -12,6 +12,12 @@ const KNOWN: Record<string, ModelPrice> = {
   "claude-opus-5": { inputPerMTok: 5, outputPerMTok: 25 },
 };
 
+/**
+ * What --max-cost assumes for a model whose price is unknown (a model newer than the list): the
+ * top of the models above, so the limit still guards the run instead of refusing to start.
+ */
+export const CAUTIOUS_PRICE: ModelPrice = { inputPerMTok: 5, outputPerMTok: 25 };
+
 /** A model's price per million tokens: OpenRouter's live list, then the table above, else null (unknown). */
 export async function fetchModelPrice(model: string, fetchFn: typeof fetch = fetch): Promise<ModelPrice | null> {
   try {
@@ -21,7 +27,8 @@ export async function fetchModelPrice(model: string, fetchFn: typeof fetch = fet
       const pricing = data.find((m) => m.id === model)?.pricing;
       const input = Number(pricing?.prompt);
       const output = Number(pricing?.completion);
-      if (Number.isFinite(input) && Number.isFinite(output) && pricing) {
+      // OpenRouter lists routers and some new models with no price or -1 (varies): unknown, not free.
+      if (pricing?.prompt && pricing.completion && Number.isFinite(input) && Number.isFinite(output) && input >= 0 && output >= 0) {
         return { inputPerMTok: Math.round(input * 1e9) / 1e3, outputPerMTok: Math.round(output * 1e9) / 1e3 };
       }
     }

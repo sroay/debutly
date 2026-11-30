@@ -35,6 +35,25 @@ it("judges one version: ranked objections, intent, a summary grounded in counts,
   expect(summaryCall.messages[0].content).toContain('"buyers": 3');
 });
 
+it("asks for the summary again when the judge answers nothing, with room to think first (Gemini, 2026-11-30)", async () => {
+  let summaryCalls = 0;
+  const llm = new ScriptedLlm((req: LlmRequest) => {
+    if (req.system.includes("design realistic")) return JSON.stringify([buyer("Ann"), buyer("Bo")]);
+    if (req.system.includes("Launch Readiness")) {
+      summaryCalls++;
+      if (summaryCalls === 1) {
+        expect(req.maxTokens).toBeGreaterThanOrEqual(4000);
+        return "";
+      }
+      return "```json\n" + JSON.stringify(summary) + "\n```";
+    }
+    return JSON.stringify(verdict);
+  });
+  const r = await runPerception({ llm, judge: llm, icp: "Agencies", product: "Acme", exhibitsByVariant: { main }, evaluators: 2, concurrency: 2 });
+  expect(summaryCalls).toBe(2);
+  expect(r.summary.verdict).toContain("price");
+});
+
 it("runs an experiment pairwise and predicts the winner with its interval", async () => {
   const llm = scripted();
   const variantB: Exhibit[] = [{ id: "/pricing", kind: "pricing", title: "Pricing", text: "$39/month", elements: [] }];

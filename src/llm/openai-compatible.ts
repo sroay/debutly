@@ -45,8 +45,9 @@ export class OpenAiCompatibleLlm implements LlmClient {
         model: this.opts.model,
         max_tokens: maxTokens,
         messages: [{ role: "system", content: req.system }, ...req.messages],
-        ...(this.opts.reasoningEffort ? { reasoning: { effort: this.opts.reasoningEffort } } : {}),
-        ...(this.opts.provider ? { provider: this.opts.provider } : {}),
+        // These three are OpenRouter's own; other hosts (Gemini, OpenAI, local servers) can refuse the request over them.
+        ...(openRouter && this.opts.reasoningEffort ? { reasoning: { effort: this.opts.reasoningEffort } } : {}),
+        ...(openRouter && this.opts.provider ? { provider: this.opts.provider } : {}),
         // OpenRouter then reports what each request actually cost.
         ...(openRouter ? { usage: { include: true } } : {}),
       });

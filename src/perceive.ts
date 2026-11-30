@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { estimatePerceptionCost } from "./cost/estimate";
-import { fetchModelPrice } from "./cost/prices";
+import { CAUTIOUS_PRICE, fetchModelPrice } from "./cost/prices";
 import { EVALUATORS, type Tier } from "./cost/tiers";
 import { creditCheck, keyCreditsLeft } from "./llm/credits";
 import { createLlms } from "./llm/factory";
@@ -68,8 +68,10 @@ const experiment = variantArgs.length > 0;
 const navModel = process.env.DEBUTLY_NAV_MODEL ?? "claude-haiku-4-5";
 const price = await fetchModelPrice(navModel);
 const judgePrice = await fetchModelPrice(process.env.DEBUTLY_JUDGE_MODEL ?? "claude-opus-5");
-const estimate = estimatePerceptionCost({ evaluators, experiment, price });
-console.log(estimate ? `Estimated cost: $${estimate.low.toFixed(2)}–$${estimate.high.toFixed(2)} (${evaluators} evaluators on ${navModel})` : `Estimated cost: unknown (no price for ${navModel})`);
+// No price for this model (newer than the list) and a --max-cost to keep: guard with a cautious stand-in.
+const assumedPrice = !price && values["max-cost"] !== undefined;
+const estimate = estimatePerceptionCost({ evaluators, experiment, price: price ?? (assumedPrice ? CAUTIOUS_PRICE : null) });
+console.log(estimate ? `Estimated cost: $${estimate.low.toFixed(2)}–$${estimate.high.toFixed(2)} (${evaluators} evaluators on ${navModel}${assumedPrice ? `; no price found, so assuming $${CAUTIOUS_PRICE.inputPerMTok}/$${CAUTIOUS_PRICE.outputPerMTok} per million tokens` : ""})` : `Estimated cost: unknown (no price for ${navModel})`);
 if (values["max-cost"] !== undefined && (!estimate || estimate.high > Number(values["max-cost"]))) {
   console.error(`Refusing to start: ${estimate ? `this could cost up to $${estimate.high.toFixed(2)}` : "the price is unknown"}, and --max-cost is $${values["max-cost"]}.`);
   process.exit(1);
