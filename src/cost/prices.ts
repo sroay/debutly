@@ -19,6 +19,13 @@ const KNOWN: Record<string, ModelPrice> = {
  */
 export const CAUTIOUS_PRICE: ModelPrice = { inputPerMTok: 5, outputPerMTok: 25 };
 
+/** The price to estimate with: the model's own, else the cautious stand-in (assumed: true) with a warning on stderr. */
+export function priceOrCautious(price: ModelPrice | null, model: string, warn: (message: string) => void = console.warn): { price: ModelPrice; assumed: boolean } {
+  if (price) return { price, assumed: false };
+  warn(`No price found for ${model}; assuming $${CAUTIOUS_PRICE.inputPerMTok}/$${CAUTIOUS_PRICE.outputPerMTok} per million tokens so the cost limit still guards the run.`);
+  return { price: CAUTIOUS_PRICE, assumed: true };
+}
+
 /**
  * One spelling for a model however a provider names it: no vendor prefix, lower case, and version
  * dots as dashes. So OpenRouter's "anthropic/claude-haiku-5.5", Anthropic's "claude-haiku-5-5" and

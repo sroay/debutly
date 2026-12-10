@@ -5,7 +5,7 @@ import { Queue, QueueEvents } from "bullmq";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { estimatePerceptionCost, estimateRunCost } from "./cost/estimate";
-import { CAUTIOUS_PRICE, fetchModelPrice } from "./cost/prices";
+import { CAUTIOUS_PRICE, fetchModelPrice, priceOrCautious } from "./cost/prices";
 import { agentCount, resolveRunSize } from "./cost/tiers";
 import { DbArtifactStore, TeeArtifactStore } from "./artifacts/db";
 import { S3ArtifactStore } from "./artifacts/s3";
@@ -122,9 +122,8 @@ const navModel = process.env.DEBUTLY_NAV_MODEL ?? (process.env.DEBUTLY_PROVIDER 
 const agents = reused ? peopleCount(reused) : agentCount(unitKind, { ...size, employees });
 const price = await fetchModelPrice(navModel);
 const evaluatorCount = values.evaluators !== undefined ? Number(values.evaluators) : 0;
-// No price for this model (newer than the list) and a --max-cost to keep: guard with a cautious stand-in.
-const assumedPrice = !price && values["max-cost"] !== undefined;
-const estimatePrice = price ?? (assumedPrice ? CAUTIOUS_PRICE : null);
+// No price for this model (newer than the list): estimate with a cautious stand-in, never refuse to run.
+const { price: estimatePrice, assumed: assumedPrice } = priceOrCautious(price, navModel);
 const depthEstimate = estimateRunCost({ agents, maxSteps, price: estimatePrice });
 const breadthEstimate = evaluatorCount ? estimatePerceptionCost({ evaluators: evaluatorCount, experiment: false, price: estimatePrice }) : { low: 0, high: 0 };
 const estimate = depthEstimate && breadthEstimate ? { low: depthEstimate.low + breadthEstimate.low, high: depthEstimate.high + breadthEstimate.high } : null;
