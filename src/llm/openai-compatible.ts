@@ -52,7 +52,8 @@ export class OpenAiCompatibleLlm implements LlmClient {
             ? { reasoning: { effort: this.opts.reasoningEffort } }
             : { reasoning_effort: this.opts.reasoningEffort }
           : {}),
-        ...(this.opts.provider ? { provider: this.opts.provider } : {}),
+        // `provider` routing is OpenRouter's own too.
+        ...(openRouter && this.opts.provider ? { provider: this.opts.provider } : {}),
         // OpenRouter then reports what each request actually cost.
         ...(openRouter ? { usage: { include: true } } : {}),
       });

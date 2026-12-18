@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { fetchModelPrice } from "../../src/cost/prices";
+import { CAUTIOUS_PRICE, fetchModelPrice, priceOrCautious } from "../../src/cost/prices";
 
 const catalogue = { data: [{ id: "google/gemini-3.8-flash", pricing: { prompt: "0.00000075", completion: "0.00000375" } }] };
 
@@ -14,6 +14,26 @@ it("falls back to the built-in table when the list is unreachable", async () => 
     throw new Error("offline");
   });
   expect(await fetchModelPrice("deepseek/deepseek-v4-flash", fetchFn as unknown as typeof fetch)).toEqual({ inputPerMTok: 0.079, outputPerMTok: 0.159 });
+});
+
+it("treats a negative (variable) or missing price in the list as unknown", async () => {
+  const fetchFn = vi.fn(async () => Response.json({ data: [{ id: "a/router", pricing: { prompt: "-1", completion: "-1" } }, { id: "a/new", pricing: {} }] }));
+  expect(await fetchModelPrice("a/router", fetchFn as unknown as typeof fetch)).toBeNull();
+  expect(await fetchModelPrice("a/new", fetchFn as unknown as typeof fetch)).toBeNull();
+});
+
+it("has a cautious stand-in price so --max-cost still guards a model without one", () => {
+  expect(CAUTIOUS_PRICE.inputPerMTok).toBeGreaterThanOrEqual(5);
+  expect(CAUTIOUS_PRICE.outputPerMTok).toBeGreaterThanOrEqual(25);
+});
+
+it("uses the cautious price and warns for a model with no price, and leaves a known price alone", () => {
+  const warn = vi.fn();
+  expect(priceOrCautious(null, "x/newer-model", warn)).toEqual({ price: CAUTIOUS_PRICE, assumed: true });
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("x/newer-model"));
+  const known = { inputPerMTok: 1, outputPerMTok: 2 };
+  expect(priceOrCautious(known, "m", warn)).toEqual({ price: known, assumed: false });
+  expect(warn).toHaveBeenCalledTimes(1);
 });
 
 it("finds a model however the provider spells it", async () => {

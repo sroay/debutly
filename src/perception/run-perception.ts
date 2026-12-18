@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Meter, type ModelPrice } from "../llm/meter";
-import type { LlmClient } from "../llm/types";
+import { OutOfCreditsError, type LlmClient } from "../llm/types";
 import { generatePersonas } from "../persona/generate";
 import type { NewPrediction } from "../store/predictions";
 import type { Finding, Persona } from "../types";
@@ -8,11 +8,12 @@ import { extractJsonObject } from "../util/json";
 import { mapWithConcurrency } from "../util/pool";
 import { aggregatePairs, aggregateVerdicts, rankObjections, type PairAggregate, type VerdictAggregate } from "./aggregate";
 import { comparePair, type PairJudgment } from "./compare";
-import { evaluate, type Verdict } from "./evaluate";
+import { evaluate, REPLY_TOKENS, type Verdict } from "./evaluate";
 import type { Exhibit } from "./exhibits";
 import { marketBrief, type MarketContext } from "./market-context";
 
 const PERSONA_BATCH = 25;
+const SUMMARY_ATTEMPTS = 3;
 
 export interface PerceptionOptions {
   /** Cheap model for the evaluators. */
@@ -153,19 +154,23 @@ export async function runPerception(o: PerceptionOptions): Promise<PerceptionRes
   let summary: Summary = { verdict: "Summary unavailable.", fixes: [] };
   const ask = `Evidence:\n${JSON.stringify(evidence, null, 2)}`;
   // Thinking models (Gemini Flash) spend hidden tokens out of max_tokens, so a tight limit cut the
-  // JSON off mid-array. Leave room, and ask once more if the reply still isn't valid JSON.
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  // JSON off mid-array or left nothing. Leave room, and ask again if the reply still isn't valid JSON.
+  for (let attempt = 1; attempt <= SUMMARY_ATTEMPTS; attempt++) {
     try {
       const raw = await o.judge.complete({
         system: SUMMARY_SYSTEM,
         messages: [{ role: "user", content: attempt === 1 ? ask : `${ask}\n\nReply with one complete, valid JSON object and nothing else.` }],
-        maxTokens: 8000,
+        maxTokens: Math.max(REPLY_TOKENS, 8000),
         onUsage: judgeMeter.add,
       });
       summary = SummarySchema.parse(extractJsonObject(raw));
       break;
     } catch (err) {
-      if (attempt === 2) console.warn(`Launch Readiness summary unavailable: ${err instanceof Error ? err.message : err}`);
+      if (err instanceof OutOfCreditsError) {
+        console.warn(`Launch Readiness summary unavailable: ${err.message}`);
+        break;
+      }
+      if (attempt === SUMMARY_ATTEMPTS) console.warn(`Launch Readiness summary unavailable: ${err instanceof Error ? err.message : err}`);
     }
   }
 
