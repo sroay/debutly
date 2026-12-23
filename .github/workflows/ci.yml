@@ -44,6 +44,9 @@ jobs:
       - uses: ./
         if: env.HAS_KEY == 'true'
         id: debutly
+        # This repo's own CI only: if the provider account has no credit, the next step warns instead
+        # of failing. The published action still fails for its users.
+        continue-on-error: true
         with:
           api-key: ${{ secrets.DEBUTLY_API_KEY }}
           url: http://localhost:4310
@@ -51,7 +54,21 @@ jobs:
           icp: Freelance designers who sell templates
           max-cost: "0.05"
           args: --agents 1 --max-steps 8 --inclusion off
+      # A failed run is forgiven only when its own report says the provider account ran out of credits.
+      - name: Out of credits warns, any other failure fails
+        id: credit
+        if: env.HAS_KEY == 'true' && steps.debutly.outcome == 'failure'
+        env:
+          REPORT_DIR: ${{ steps.debutly.outputs.report }}
+        run: |
+          if [ -n "$REPORT_DIR" ] && grep -rqs "out of credits" "$REPORT_DIR"; then
+            echo "::warning title=Debutly CI skipped::The AI provider account is out of credits, so the live-model check did not run. Top it up to restore it."
+            echo "nocredit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error title=Debutly action failed::The action step failed, and not for lack of credits."
+            exit 1
+          fi
       # Whether one agent finds the planted bug varies run to run; the acceptance test covers that.
       - name: A report was written
-        if: env.HAS_KEY == 'true'
+        if: env.HAS_KEY == 'true' && steps.credit.outputs.nocredit != 'true'
         run: grep -q "^# Debutly Report" "${{ steps.debutly.outputs.report }}/report.md"
