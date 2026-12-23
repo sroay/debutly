@@ -93,7 +93,7 @@ runs:
         [ -n "$INPUT_TIER" ] && args+=(--tier "$INPUT_TIER")
         [ -n "$INPUT_MAX_COST" ] && args+=(--max-cost "$INPUT_MAX_COST")
         read -r -a extra <<< "$INPUT_ARGS"
-        node "$GITHUB_ACTION_PATH/bin/debutly.mjs" run "${args[@]}" "${extra[@]}"
+        node "$GITHUB_ACTION_PATH/bin/debutly.mjs" run "${args[@]}" "${extra[@]}" 2>&1 | tee "$RUNNER_TEMP/debutly-run.log"
         if [ -f "$report/report.md" ]; then cat "$report/report.md" >> "$GITHUB_STEP_SUMMARY"; fi
 
     - uses: actions/upload-artifact@v4
