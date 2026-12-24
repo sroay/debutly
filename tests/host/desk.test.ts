@@ -29,7 +29,6 @@ describe("Desk", () => {
   it("keeps agents apart, and one agent's questions in order", async () => {
     const desk = new Desk();
     const replies = [desk.client("setup").complete(ask("one")), desk.client("setup").complete(ask("two")), desk.client("p1").complete(ask("page"))];
-    expect(desk.allWaiting().sort()).toEqual(["p1", "setup"]);
     expect(desk.waiting("setup")?.message).toBe("one");
     desk.answer("setup", 1, "1");
     expect(desk.waiting("setup")?.message).toBe("two");
@@ -38,13 +37,25 @@ describe("Desk", () => {
     await expect(Promise.all(replies)).resolves.toEqual(["1", "2", "p"]);
   });
 
-  it("sends only the follow-up when a reply is questioned", () => {
+  it("tells a question about the last reply from a page, and keeps the page with it", () => {
     const desk = new Desk();
     void desk.client("p1").complete({
       system: "s",
       messages: [{ role: "user", content: "the page" }, { role: "assistant", content: "??" }, { role: "user", content: "Your last reply was not valid" }],
     });
-    expect(desk.waiting("p1")?.message).toBe("Your last reply was not valid");
+    expect(desk.waiting("p1")).toMatchObject({ message: "Your last reply was not valid", about: "the page" });
+  });
+
+  it("keeps the others waiting as long as someone is being played", async () => {
+    const desk = new Desk(300);
+    let gaveUp = false;
+    desk.client("p2").complete(ask("page")).catch(() => (gaveUp = true));
+    for (let i = 0; i < 8; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      desk.touch();
+    }
+    expect(gaveUp).toBe(false);
+    await expect.poll(() => gaveUp, { timeout: 2_000 }).toBe(true);
   });
 
   it("gives up on a question nobody answers", async () => {

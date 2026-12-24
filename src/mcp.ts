@@ -32,12 +32,12 @@ const { server, close } = hostServer({
   prepareBrowser: async () => {
     if (!chromiumInstalled()) await downloadChromium();
   },
-  appProblem: async (url) => {
+  // Where the address leads: a test copy may send its visitors on to the live site.
+  landing: async (url) => {
     try {
-      await fetch(url, { signal: AbortSignal.timeout(10_000) });
-      return undefined;
+      return (await fetch(url, { signal: AbortSignal.timeout(20_000) })).url;
     } catch {
-      return `Nothing answers at ${url}. Start the app's test copy first, then start_run again.`;
+      return undefined;
     }
   },
 });

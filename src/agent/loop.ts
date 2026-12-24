@@ -27,6 +27,8 @@ const FIRST_LOAD_MS = 90_000;
 const SLOW_LOAD_MS = 10_000;
 /** How long a slow first page's scripts and styles may take to be weighed before it is reported without. */
 const WEIGH_MS = 2_000;
+/** How often a first page still loading checks whether the run was stopped. */
+const STOP_CHECK_MS = 1_000;
 /** How long a step's screenshot may take before the step goes without one. */
 const SCREENSHOT_MS = 15_000;
 
@@ -170,6 +172,26 @@ async function followNewTab(page: Page, opened: string[], mayOpen: (url: string)
   return { url, followed };
 }
 
+/** Waits for `work`, or until the run is stopped; says which. */
+async function stoppedBefore(work: Promise<void>, shouldStop: RunSessionOptions["shouldStop"]): Promise<boolean> {
+  if (!shouldStop) return work.then(() => false);
+  let timer: NodeJS.Timeout | undefined;
+  const stopped = new Promise<true>((resolve, reject) => {
+    const look = async () => {
+      if (await shouldStop()) resolve(true);
+      else timer = setTimeout(() => void look().catch(reject), STOP_CHECK_MS);
+    };
+    timer = setTimeout(() => void look().catch(reject), STOP_CHECK_MS);
+  });
+  try {
+    const first = await Promise.race([work.then(() => false as const), stopped]);
+    if (first) work.catch(() => {}); // its page is closed under it
+    return first;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function runSession(o: RunSessionOptions): Promise<Session> {
   const signals = new SignalCollector(o.page);
   const system = buildSystemPrompt(o.persona, o.goal, o.inbox ? o.identity : undefined, o.brief);
@@ -190,7 +212,9 @@ export async function runSession(o: RunSessionOptions): Promise<Session> {
     ...(reflow?.checks.length ? { reflow: [...reflow.checks] } : {}),
   });
 
-  await openFirstPage(o.page, o.origin, signals, o.persona.inclusion === "slow_connection", o.firstLoad);
+  // The first page of a slow app can take over a minute; a stopped run doesn't wait for it.
+  const loading = openFirstPage(o.page, o.origin, signals, o.persona.inclusion === "slow_connection", o.firstLoad);
+  if (await stoppedBefore(loading, o.shouldStop)) return end("cancelled", "run cancelled");
 
   // A failure part-way (the provider out of credits, the browser gone) still ends the session
   // with the steps it took: they hold findings, and they were paid for.

@@ -100,14 +100,17 @@
 <p>You don&#39;t need a model key to run Debutly. If you use Claude Code or Codex, it can play the customers itself, on the plan you are signed in to. Debutly opens the browser, shows it each page, does what it decides, watches for errors and writes the same report as any other run.</p>
 <p>Debutly never handles your sign-in. It is a tool your assistant calls on your own machine, and it calls no model itself.</p>
 <h2 id="claude-code"><a class="anchor" href="#claude-code">Claude Code</a></h2>
-<p>Add the plugin once:</p>
+<p>First let npm download Debutly, once, in a terminal. It takes a minute or two, longer than Claude Code waits for a plugin to start:</p>
+<pre><code class="language-bash">npx -y debutly@0.5 --version
+</code></pre>
+<p>Then, in Claude Code, add the plugin:</p>
 <pre><code class="language-text">/plugin marketplace add sroay/debutly
 /plugin install debutly@debutly
 </code></pre>
 <p>Start your app&#39;s test copy, then ask in its folder, for example:</p>
 <pre><code class="language-text">Rehearse sign-up on http://localhost:3000 with Debutly.
 </code></pre>
-<p>Claude works out who your customers are from your project (or <code>debutly.json</code>), and gives each one to its own agent. Those agents use Haiku, the smallest model, and can do nothing but take the customer&#39;s turns: they can&#39;t read your files or run commands, so nothing written on a page can make them. When they finish, Claude reads the report and checks the findings against your code.</p>
+<p>Claude works out who your customers are from your project (or <code>debutly.json</code>), and gives each one to its own agent. Those agents use Haiku, the smallest model, and can do nothing but take the customer&#39;s turns: they can&#39;t read your files or run commands, so nothing written on a page can make them. If Claude says the Debutly tools are missing, reconnect the server from <code>/mcp</code>. When they finish, Claude reads the report and checks the findings against your code.</p>
 <h2 id="codex"><a class="anchor" href="#codex">Codex</a></h2>
 <p>Add the tools once:</p>
 <pre><code class="language-bash">codex mcp add debutly -- npx -y debutly@latest mcp
@@ -126,7 +129,7 @@
 <li><strong>Bigger runs</strong>, evaluators (<a href="/docs/buyers">What buyers think</a>), the <a href="/docs/dashboard">dashboard</a> and spreading agents over workers.</li>
 </ul>
 <h2 id="settings"><a class="anchor" href="#settings">Settings</a></h2>
-<p>The assistant takes what you say first, then <code>debutly.json</code> in your project&#39;s folder: <code>url</code>, <code>goal</code>, <code>icp</code>, <code>agents</code>, <code>unit</code>, <code>employees</code>, <code>tier</code>, <code>maxSteps</code>, <code>inclusion</code>, <code>languages</code>, <code>concurrency</code>, <code>mailpit</code>, <code>emailDomain</code> and <code>sandboxOutbox</code>. The report lands in <code>.debutly/runs/&lt;time&gt;/</code>, as always. To meet the same customers again after a fix, ask for a rerun with the last run&#39;s people.</p>
+<p>The assistant takes what you say first, then <code>debutly.json</code> in your project&#39;s folder: <code>url</code>, <code>goal</code>, <code>icp</code>, <code>agents</code>, <code>unit</code>, <code>employees</code>, <code>tier</code>, <code>maxSteps</code>, <code>inclusion</code>, <code>languages</code>, <code>concurrency</code>, <code>mailpit</code>, <code>emailDomain</code> and <code>sandboxOutbox</code> (on the app&#39;s own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in <code>.debutly/runs/&lt;time&gt;/</code>, as always, and <code>.debutly/</code> keeps itself out of git. To meet the same customers again after a fix, ask for a rerun with the last run&#39;s people.</p>
 
       </article>
       <nav class="pager" aria-label="Previous and next page">

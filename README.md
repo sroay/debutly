@@ -37,7 +37,13 @@ Either way it runs on your machine. Debutly has no server, and never sees your k
 
 Needs Node.js 20.12 or later, and a test copy of your app running.
 
-**Claude Code.** Add the plugin once:
+**Claude Code.** Let npm download Debutly once, which takes longer than Claude Code waits for a plugin to start:
+
+```bash
+npx -y debutly@0.5 --version
+```
+
+Then add the plugin in Claude Code:
 
 ```
 /plugin marketplace add sroay/debutly

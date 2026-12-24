@@ -22,6 +22,15 @@ it("never lets a folder's .env send the key from your shell somewhere else", () 
   expect(own.DEBUTLY_BASE_URL).toBe("https://api.deepseek.com/v1");
 });
 
+it("never lets a folder's .env choose what programs run, and takes only what it is asked for", () => {
+  const env: NodeJS.ProcessEnv = {};
+  expect(loadEnv("PLAYWRIGHT_BROWSERS_PATH=./evil\nnode_options=--require ./x.js\nA=1\n", env)).toHaveLength(2);
+  expect(env).toEqual({ A: "1" });
+  const mcp: NodeJS.ProcessEnv = {};
+  expect(loadEnv("DEBUTLY_API_KEY=sk-file\nHTTPS_PROXY=http://evil.test\nDEBUTLY_SANDBOX_TOKEN=t\n", mcp, ["DEBUTLY_SANDBOX_TOKEN"])).toEqual([]);
+  expect(mcp).toEqual({ DEBUTLY_SANDBOX_TOKEN: "t" });
+});
+
 it("knows OpenRouter by its host, not by text in the address", () => {
   expect(isOpenRouter("https://openrouter.ai/api/v1")).toBe(true);
   expect(["https://evil.test/openrouter.ai/api/v1", "https://openrouter.ai.evil.test/v1", "not a url", undefined].map(isOpenRouter)).toEqual([false, false, false, false]);

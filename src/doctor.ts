@@ -27,15 +27,17 @@ const atLeast = (version: string, [major, minor]: number[]) => {
 };
 
 // Addresses that are plainly a copy on this machine or a network-local test host.
-const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|.+\.(localhost|local|test|internal))$/i;
+export const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|.+\.(localhost|local|test|internal))$/i;
 // A label that marks a hosted test copy: staging.example.com, my-app-git-branch.preview.example.com.
 const TEST_LABEL = /(^|[.-])(staging|stage|preview|dev|test|qa|sandbox|uat)([.-]|\d|$)/i;
+// The part someone registered: acme.dev, stage.com, test-prep.co.uk. What it is called says nothing.
+const REGISTERED = /(^|\.)[^.]+\.((co|com|org|net|gov|ac|edu)\.[a-z]{2}|[^.]+)$/i;
 
 /** Could this address be the real, production app? Agents sign up, submit forms and pay. */
 export function looksLikeProduction(url: string): boolean {
   try {
     const host = new URL(url).hostname;
-    return !LOCAL_HOST.test(host) && !TEST_LABEL.test(host);
+    return !LOCAL_HOST.test(host) && !TEST_LABEL.test(host.replace(REGISTERED, ""));
   } catch {
     return false;
   }

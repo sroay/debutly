@@ -1,6 +1,6 @@
 import { RunCancelledError, type LlmClient, type LlmRequest } from "../llm/types";
 
-/** Someone who stopped answering: an assistant that was closed, or lost track of a customer. */
+/** With nothing answered or asked for this long, the assistant has gone. */
 const IDLE_MS = 30 * 60_000;
 
 /** What the run wants to know next from whoever is playing `who`. */
@@ -10,6 +10,8 @@ export interface Question {
   turn: number;
   system: string;
   message: string;
+  /** Set on a question about the last reply ("your last reply was not valid…"): what was first asked. */
+  about?: string;
 }
 
 interface Parked extends Question {
@@ -28,6 +30,7 @@ export class Desk {
   private readonly turns = new Map<string, number>();
   private readonly watchers = new Set<() => void>();
   private closed?: Error;
+  private lastHeard = Date.now();
 
   constructor(private readonly idleMs: number = IDLE_MS) {}
 
@@ -41,15 +44,16 @@ export class Desk {
     return this.parked.get(who)?.[0];
   }
 
-  /** Everyone with a question waiting. */
-  allWaiting(): string[] {
-    return [...this.parked].filter(([, questions]) => questions.length).map(([who]) => who);
+  /** The assistant is still there. Playing one customer keeps the others waiting, however long it takes. */
+  touch(): void {
+    this.lastHeard = Date.now();
   }
 
   /** False when that question isn't waiting: answered already, or given up on. */
   answer(who: string, turn: number, reply: string): boolean {
     const question = this.parked.get(who)?.find((q) => q.turn === turn);
     if (!question) return false;
+    this.touch();
     this.remove(question);
     question.resolve(reply);
     return true;
@@ -87,13 +91,19 @@ export class Desk {
     const turn = (this.turns.get(who) ?? 0) + 1;
     this.turns.set(who, turn);
     return new Promise((resolve, reject) => {
-      // A follow-up ("your last reply was not valid…") goes alone: the assistant has the page already.
       const message = req.messages.at(-1)?.content ?? "";
-      const timer = setTimeout(() => {
+      const about = req.messages.length > 1 ? req.messages[0].content : undefined;
+      this.touch(); // the run moved on, so whoever answers has only just got this to do
+      const expire = () => {
+        const left = this.lastHeard + this.idleMs - Date.now();
+        if (left > 0) {
+          question.timer = setTimeout(expire, left);
+          return;
+        }
         this.remove(question);
         reject(new Error(`nobody answered for ${Math.round(this.idleMs / 60_000)} minutes, so this customer stopped`));
-      }, this.idleMs);
-      const question: Parked = { who, turn, system: req.system, message, resolve, reject, timer };
+      };
+      const question: Parked = { who, turn, system: req.system, message, about, resolve, reject, timer: setTimeout(expire, this.idleMs) };
       this.parked.set(who, [...(this.parked.get(who) ?? []), question]);
       this.notify();
     });

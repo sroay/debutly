@@ -1,14 +1,16 @@
 import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { configArgs, readConfig, type DebutlyConfig } from "../config";
 import { resolveRunSize } from "../cost/tiers";
+import { LOCAL_HOST } from "../doctor";
 import { MailpitInbox } from "../inbox/mailpit";
 import { generateUnits } from "../persona/generate";
 import { withInclusion } from "../persona/inclusion";
 import { parseLanguages, withLanguages } from "../persona/language";
-import { readPeople } from "../persona/people";
 import { runSimulation, type SimulationResult } from "../run";
 import { HttpSandboxOutbox } from "../sandbox/outbox";
+import { RunCancelledError } from "../llm/types";
 import type { CustomerUnit, Persona, Session } from "../types";
 import { Desk } from "./desk";
 
@@ -60,6 +62,15 @@ const count = (v: unknown, name: string, min: number) => {
   return n;
 };
 
+/** debutly.json names the outbox and the environment holds its token, so it goes only to the app under test or this machine. */
+function outboxAddress(address: string | undefined, appUrl: string): string | undefined {
+  if (!address) return undefined;
+  if (!URL.canParse(address)) throw new Error(`sandboxOutbox: "${address}" is not a web address.`);
+  const { origin, hostname } = new URL(address);
+  if (origin !== new URL(appUrl).origin && !LOCAL_HOST.test(hostname)) throw new Error(`sandboxOutbox is on ${origin}, which is not the app under test. Its token is only sent to the app itself.`);
+  return address;
+}
+
 /** The run's settings, or an error in words that say what to give. */
 export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: string, now = new Date()): HostSettings {
   configArgs(config); // refuses a setting it doesn't know, as `debutly run` does
@@ -94,7 +105,7 @@ export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: 
     concurrency: count(config.concurrency ?? 3, "concurrency", 1),
     mailpit: text(asked.mailpit) ?? text(config.mailpit),
     emailDomain: text(config.emailDomain) ?? "agents.test",
-    sandboxOutbox: text(config.sandboxOutbox),
+    sandboxOutbox: outboxAddress(text(config.sandboxOutbox), url),
     people: people && (isAbsolute(people) ? people : resolve(folder, people)),
     outDir: join(folder, ".debutly", "runs", now.toISOString().replace(/[:.]/g, "-")),
   };
@@ -106,9 +117,10 @@ export interface Customer {
   company?: string;
   /** Its browser has been opened; its first page may still be on the way. */
   opened?: true;
-  /** Turns the assistant has answered, and when it last did. */
+  /** When someone was last given this customer's page to play. */
+  playedAt?: number;
+  /** Turns the assistant has answered. */
   turns: number;
-  lastTurnAt?: number;
   session?: Session;
 }
 
@@ -128,10 +140,14 @@ export class HostRun {
   /** Settles when the run is over, whichever way; never rejects. */
   readonly over: Promise<void>;
   private stopping = false;
+  private markStopped = () => {};
+  private readonly stopped = new Promise<void>((resolve) => (this.markStopped = resolve));
 
   constructor(
     readonly settings: HostSettings,
     deps: HostDeps,
+    /** An earlier run's people; without them the assistant is asked to think some up. */
+    private readonly people?: CustomerUnit[],
     idleMs?: number,
   ) {
     this.desk = new Desk(idleMs);
@@ -154,6 +170,7 @@ export class HostRun {
   /** Agents stop where they are; the report covers what they did until then. */
   async stop(): Promise<void> {
     this.stopping = true;
+    this.markStopped();
     this.desk.close();
     await this.over;
   }
@@ -181,9 +198,9 @@ export class HostRun {
     }
   }
 
-  private async people(): Promise<CustomerUnit[]> {
+  private async cast(): Promise<CustomerUnit[]> {
     const s = this.settings;
-    if (s.people) return readPeople(s.people);
+    if (this.people) return this.people;
     const made = await generateUnits(this.desk.client(SETUP), s.icp, { kind: s.unit, count: s.units, employees: s.employees, languages: s.languages });
     const dayOfYear = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 1)) / 86_400_000);
     return withLanguages(s.inclusion ? withInclusion(made, dayOfYear) : made, s.languages);
@@ -194,8 +211,13 @@ export class HostRun {
     // The customers can be thought up while the browser downloads.
     const browser = deps.prepareBrowser();
     browser.catch(() => {}); // awaited below; until then a failure is not "unhandled"
-    const units = await this.people();
-    await browser;
+    const units = await this.cast();
+    await Promise.race([browser, this.stopped]);
+    if (this.stopping) throw new RunCancelledError();
+    // Reports hold everything typed and seen; keep them out of the project's git.
+    const reports = dirname(dirname(s.outDir));
+    await mkdir(reports, { recursive: true });
+    await writeFile(join(reports, ".gitignore"), "*\n", { flag: "wx" }).catch(() => {}); // there already
     this.meet(units);
     this.state = "running";
     this.desk.notify();

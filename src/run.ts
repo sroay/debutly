@@ -51,7 +51,7 @@ export interface SimulationOptions {
   shouldStop?: () => boolean | Promise<boolean>;
   /** Where to keep each agent's browser state (cookies, storage) at the end, for `debutly hear`. */
   browserStateDir?: string;
-  /** Called as each agent that ran here finishes. */
+  /** Called as each agent that ran here finishes, or turns out never to have been invited. */
   onAgentDone?: (session: Session) => void;
   /** Sends each agent somewhere else to run (e.g. a queue of workers) instead of this process. */
   dispatch?: (ctx: { runId?: string; runTag: string }) => RunAgent;
@@ -103,6 +103,7 @@ export async function runSimulation(o: SimulationOptions): Promise<SimulationRes
     const runAgent: RunAgent = o.dispatch
       ? o.dispatch({ runId, runTag })
       : async (persona, goal, brief) => {
+          if (await shouldStop?.()) return { agentId: persona.id, personaName: persona.name, goal, steps: [], outcome: "cancelled", outcomeNote: "run cancelled before this agent began" };
           const session = await runAgentSession(
             { browser: browser!, llm: o.llmFor?.(persona) ?? o.llm, origin, maxSteps: o.maxSteps, artifacts, emailOf, inbox: o.inbox, caps: o.caps, price: o.price, shouldStop, store, runId, browserStateDir: o.browserStateDir },
             persona,
@@ -112,7 +113,11 @@ export async function runSimulation(o: SimulationOptions): Promise<SimulationRes
           o.onAgentDone?.(session);
           return session;
         };
-    const perUnit = await mapWithConcurrency(o.units, o.concurrency, (unit) => runUnit(unit, o.goal, { runAgent, emailOf, inbox: o.inbox }));
+    const perUnit = await mapWithConcurrency(o.units, o.concurrency, async (unit) => {
+      const done = await runUnit(unit, o.goal, { runAgent, emailOf, inbox: o.inbox });
+      for (const s of done) if (s.outcome === "not_invited") o.onAgentDone?.(s);
+      return done;
+    });
     const sessions = perUnit.flat();
     if (o.judge) {
       const judge = o.judge;

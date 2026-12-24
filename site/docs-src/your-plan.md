@@ -11,7 +11,13 @@ Debutly never handles your sign-in. It is a tool your assistant calls on your ow
 
 ## Claude Code
 
-Add the plugin once:
+First let npm download Debutly, once, in a terminal. It takes a minute or two, longer than Claude Code waits for a plugin to start:
+
+```bash
+npx -y debutly@0.5 --version
+```
+
+Then, in Claude Code, add the plugin:
 
 ```text
 /plugin marketplace add sroay/debutly
@@ -24,7 +30,7 @@ Start your app's test copy, then ask in its folder, for example:
 Rehearse sign-up on http://localhost:3000 with Debutly.
 ```
 
-Claude works out who your customers are from your project (or `debutly.json`), and gives each one to its own agent. Those agents use Haiku, the smallest model, and can do nothing but take the customer's turns: they can't read your files or run commands, so nothing written on a page can make them. When they finish, Claude reads the report and checks the findings against your code.
+Claude works out who your customers are from your project (or `debutly.json`), and gives each one to its own agent. Those agents use Haiku, the smallest model, and can do nothing but take the customer's turns: they can't read your files or run commands, so nothing written on a page can make them. If Claude says the Debutly tools are missing, reconnect the server from `/mcp`. When they finish, Claude reads the report and checks the findings against your code.
 
 ## Codex
 
@@ -55,4 +61,4 @@ Pages go to the company whose assistant you use, under the terms of your plan. S
 
 ## Settings
 
-The assistant takes what you say first, then `debutly.json` in your project's folder: `url`, `goal`, `icp`, `agents`, `unit`, `employees`, `tier`, `maxSteps`, `inclusion`, `languages`, `concurrency`, `mailpit`, `emailDomain` and `sandboxOutbox`. The report lands in `.debutly/runs/<time>/`, as always. To meet the same customers again after a fix, ask for a rerun with the last run's people.
+The assistant takes what you say first, then `debutly.json` in your project's folder: `url`, `goal`, `icp`, `agents`, `unit`, `employees`, `tier`, `maxSteps`, `inclusion`, `languages`, `concurrency`, `mailpit`, `emailDomain` and `sandboxOutbox` (on the app's own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in `.debutly/runs/<time>/`, as always, and `.debutly/` keeps itself out of git. To meet the same customers again after a fix, ask for a rerun with the last run's people.

@@ -2,7 +2,7 @@
   "mcpServers": {
     "debutly": {
       "command": "npx",
-      "args": ["-y", "debutly@^0.5.0", "mcp"]
+      "args": ["-y", "debutly@0.5", "mcp"]
     }
   }
 }

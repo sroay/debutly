@@ -43,6 +43,9 @@ it("points to init without a config, and wants url, goal and icp in one", async 
 
 it("warns when the address may be the real app", async () => {
   expect(looksLikeProduction("https://app.acme.com")).toBe(true);
+  // The name someone registered, and its ending, say nothing about what runs there.
+  expect(["https://acme.dev", "https://app.acme.dev", "https://acme.qa", "https://test-prep.com", "https://stage.com", "https://www.test-prep.co.uk"].filter((u) => !looksLikeProduction(u))).toEqual([]);
+  expect(["https://staging.acme.co.uk", "https://acme-staging.fly.dev", "https://preview.acme.dev"].filter(looksLikeProduction)).toEqual([]);
   expect(["http://localhost:3000", "http://127.0.0.1:8080", "https://staging.acme.com", "https://acme-preview.example.com", "http://app.test", "https://qa2.acme.com"].map(looksLikeProduction)).toEqual([
     false,
     false,
