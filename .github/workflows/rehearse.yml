@@ -110,7 +110,7 @@ jobs:
           AGENTS: ${{ inputs.agents }}
           SAME_PEOPLE: ${{ inputs.same-people }}
         run: |
-          if [ -z "$DEBUTLY_API_KEY" ]; then echo "::error title=Rehearsal::Add the DEBUTLY_API_KEY secret to run agents."; exit 1; fi
+          if [ -z "$DEBUTLY_API_KEY" ]; then echo "::error title=Rehearsal::This repository keeps no model key. Run agents from a private copy that has its own DEBUTLY_API_KEY secret."; exit 1; fi
           args=(--out "$RUNNER_TEMP/report" --trigger manual --ci-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID")
           if [ -n "$LANGUAGES" ]; then args+=(--languages "$LANGUAGES"); fi
           if [ -n "$AGENTS" ]; then args+=(--agents "$AGENTS"); fi
