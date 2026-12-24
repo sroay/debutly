@@ -25,50 +25,32 @@ jobs:
       # The built docs pages must match their Markdown: run npm run docs after editing site/docs-src.
       - run: npm run docs && git diff --exit-code site/docs
 
-  # The GitHub Action itself, end to end against the seeded-bug fixture: one agent, a few steps,
-  # well under a cent. Needs the DEBUTLY_API_KEY secret, so it skips on forks.
+  # The GitHub Action itself, end to end against the seeded-bug fixture, with a stand-in for the
+  # model (fixture/stub-model.ts). This repository keeps no model key: people bring their own.
   action:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: github.event_name == 'push'
     env:
-      HAS_KEY: ${{ secrets.DEBUTLY_API_KEY != '' }}
+      DEBUTLY_PROVIDER: openai-compatible
+      DEBUTLY_BASE_URL: http://localhost:4311
+      DEBUTLY_NAV_MODEL: stand-in
+      DEBUTLY_JUDGE_MODEL: stand-in
     steps:
       - uses: actions/checkout@v4
-        if: env.HAS_KEY == 'true'
-      - name: Start the fixture app
-        if: env.HAS_KEY == 'true'
+      - name: Start the fixture app and the stand-in model
         run: |
           npm ci --no-audit --no-fund
           npx tsx fixture/main.ts &
+          npx tsx fixture/stub-model.ts &
       - uses: ./
-        if: env.HAS_KEY == 'true'
         id: debutly
-        # This repo's own CI only: if the provider account has no credit, the next step warns instead
-        # of failing. The published action still fails for its users.
-        continue-on-error: true
         with:
-          api-key: ${{ secrets.DEBUTLY_API_KEY }}
+          api-key: none-needed
           url: http://localhost:4310
           goal: Sign up and choose the Studio plan
           icp: Freelance designers who sell templates
-          max-cost: "0.05"
-          args: --agents 1 --max-steps 8 --inclusion off
-      # A failed run is forgiven only when it says the provider account ran out of credits: in the report, or in what it printed when it stopped before a report was written.
-      - name: Out of credits warns, any other failure fails
-        id: credit
-        if: env.HAS_KEY == 'true' && steps.debutly.outcome == 'failure'
-        env:
-          REPORT_DIR: ${{ steps.debutly.outputs.report }}
+          args: --agents 1 --max-steps 4 --inclusion off
+      - name: The agent took its steps and a report was written
         run: |
-          if { [ -n "$REPORT_DIR" ] && grep -rqs "out of credits" "$REPORT_DIR"; } || grep -qs "provider account \(is\|ran\) out of credits" "$RUNNER_TEMP/debutly-run.log"; then
-            echo "::warning title=Debutly CI skipped::The AI provider account is out of credits, so the live-model check did not run. Top it up to restore it."
-            echo "nocredit=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error title=Debutly action failed::The action step failed, and not for lack of credits."
-            exit 1
-          fi
-      # Whether one agent finds the planted bug varies run to run; the acceptance test covers that.
-      - name: A report was written
-        if: env.HAS_KEY == 'true' && steps.credit.outputs.nocredit != 'true'
-        run: grep -q "^# Debutly Report" "${{ steps.debutly.outputs.report }}/report.md"
+          grep -q "^# Debutly Report" "${{ steps.debutly.outputs.report }}/report.md"
+          node -e 'const s = require(process.argv[1]); if (s[0].steps.length !== 2 || s[0].outcome !== "gave_up") { console.error(s[0].outcome, s[0].outcomeNote, s[0].steps.length); process.exit(1); }' "${{ steps.debutly.outputs.report }}/sessions.json"

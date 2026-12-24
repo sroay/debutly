@@ -19,7 +19,7 @@ on:
         options: [nvda, voiceover]
         default: nvda
       with-agents:
-        description: Instead of the hand-written check, run Debutly's agents here and then debutly hear (costs model calls)
+        description: Instead of the hand-written check, run Debutly's agents here and then debutly hear (needs a private copy with its own DEBUTLY_API_KEY secret)
         type: boolean
         default: false
 
@@ -123,6 +123,7 @@ jobs:
         env:
           DEBUTLY_API_KEY: ${{ secrets.DEBUTLY_API_KEY }}
         run: |
+          if [ -z "$DEBUTLY_API_KEY" ]; then echo "::error title=Screen reader::This repository keeps no model key. Run agents from a private copy that has its own DEBUTLY_API_KEY secret."; exit 1; fi
           (cd "$GITHUB_WORKSPACE" && npm ci --no-audit --no-fund)
           debutly="$GITHUB_WORKSPACE/bin/debutly.mjs"
           mailbox="https://$MAIL_LOGIN@${MAIL_URL#https://}"
