@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { LlmClient } from "../llm/types";
+import type { LlmClient, LlmMessage } from "../llm/types";
 import { languageRequest } from "./language";
 import type { CustomerUnit, Persona } from "../types";
 
@@ -46,13 +46,40 @@ function extractJsonArray(raw: string): unknown {
   return JSON.parse(raw.slice(start, end + 1));
 }
 
-async function ask(llm: LlmClient, system: string, content: string): Promise<unknown> {
-  return extractJsonArray(await llm.complete({ system, messages: [{ role: "user", content }], maxTokens: 16000 }));
+const MAX_ATTEMPTS = 3;
+
+/**
+ * The people a reply describes, checked. One incomplete reply (two businesses of three without an
+ * owner) ended a whole weekly run before it began (2026-12-13), so it says what was wrong and asks
+ * again, as agents are asked.
+ */
+async function ask<T>(llm: LlmClient, system: string, content: string, schema: z.ZodType<T>): Promise<T> {
+  const messages: LlmMessage[] = [{ role: "user", content }];
+  for (let attempt = 1; ; attempt++) {
+    const raw = await llm.complete({ system, messages: [...messages], maxTokens: 16000 });
+    let problem: string;
+    try {
+      const parsed = schema.safeParse(extractJsonArray(raw));
+      if (parsed.success) return parsed.data;
+      problem = parsed.error.issues.map((i) => `${i.path.join(".") || "reply"}: ${i.message}`).join("; ");
+    } catch (err) {
+      problem = err instanceof Error ? err.message : String(err);
+    }
+    if (attempt >= MAX_ATTEMPTS) throw new Error(`the customers' descriptions were not usable after ${MAX_ATTEMPTS} tries: ${problem.slice(0, 500)}`);
+    messages.push(
+      { role: "assistant", content: raw || "(empty reply)" },
+      { role: "user", content: `Your last reply was not valid: ${problem.slice(0, 500)}\nReply again with the whole JSON array, complete and nothing else.` },
+    );
+  }
 }
 
 export async function generatePersonas(llm: LlmClient, icp: string, count: number, system = SYSTEM, languages: string[] = []): Promise<Persona[]> {
-  const raw = await ask(llm, system, `Ideal customer profile:\n${icp}\n\nReturn a JSON array of ${count} distinct personas. Each item: ${PERSONA_SHAPE}.${withRequest(languages)}`);
-  const parsed = z.array(PersonaSchema).parse(raw);
+  const parsed = await ask(
+    llm,
+    system,
+    `Ideal customer profile:\n${icp}\n\nReturn a JSON array of ${count} distinct personas. Each item: ${PERSONA_SHAPE}.${withRequest(languages)}`,
+    z.array(PersonaSchema),
+  );
   return parsed.slice(0, count).map((persona, i) => ({ id: `p${i + 1}`, ...persona }));
 }
 
@@ -73,12 +100,12 @@ export async function generateUnits(llm: LlmClient, icp: string, o: UnitOptions)
     const people = await generatePersonas(llm, icp, o.count, INDIVIDUAL_SYSTEM, o.languages);
     return people.map((person) => ({ kind: "individual", id: person.id, person }));
   }
-  const raw = await ask(
+  const parsed = await ask(
     llm,
     BUSINESS_SYSTEM,
     `Ideal customer profile:\n${icp}\n\nReturn a JSON array of ${o.count} distinct businesses. Each item: {"business": {"name": string, "archetype": string, "size": number of people, "monthlyBudget": number in USD they would spend on a tool like this, "goal": string}, "owner": the decision-maker, ${PERSONA_SHAPE}, "employees": ${o.employees} employees, each ${PERSONA_SHAPE.slice(0, -1)}, "role": their job title}}.${withRequest(o.languages ?? [])}`,
+    z.array(BusinessUnitSchema),
   );
-  const parsed = z.array(BusinessUnitSchema).parse(raw);
   return parsed.slice(0, o.count).map((u, i) => {
     const id = `u${i + 1}`;
     return {

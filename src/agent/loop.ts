@@ -7,7 +7,7 @@ import { settle, type SettleOptions } from "../browser/settle";
 import { SignalCollector } from "../browser/signals";
 import type { EmailMessage, Inbox } from "../inbox/types";
 import { Meter, type ModelPrice } from "../llm/meter";
-import type { LlmClient, LlmMessage } from "../llm/types";
+import { RunCancelledError, type LlmClient, type LlmMessage } from "../llm/types";
 import type { ActionResult, Persona, Session, Step } from "../types";
 import { describeAction } from "./describe";
 import { describeEffect } from "./effect";
@@ -197,6 +197,7 @@ export async function runSession(o: RunSessionOptions): Promise<Session> {
   try {
     return await takeSteps(o, { signals, system, steps, history, emailedLinks, meter, startedAt, end, reflow });
   } catch (err) {
+    if (err instanceof RunCancelledError) return end("cancelled", err.message);
     return end("error", err instanceof Error ? err.message : String(err));
   }
 }

@@ -22,6 +22,8 @@ export interface SimulationOptions {
   /** Individuals and/or business crews; crews run owner first, then invited employees. */
   units: CustomerUnit[];
   llm: LlmClient;
+  /** A model of its own for each agent, instead of `llm` (e.g. a coding assistant playing one customer at a time). */
+  llmFor?: (persona: Persona) => LlmClient;
   /** Tells how far each agent that gave up or ran out of steps got with its goal; without one, reports leave that out. */
   judge?: LlmClient;
   maxSteps: number;
@@ -49,6 +51,8 @@ export interface SimulationOptions {
   shouldStop?: () => boolean | Promise<boolean>;
   /** Where to keep each agent's browser state (cookies, storage) at the end, for `debutly hear`. */
   browserStateDir?: string;
+  /** Called as each agent that ran here finishes. */
+  onAgentDone?: (session: Session) => void;
   /** Sends each agent somewhere else to run (e.g. a queue of workers) instead of this process. */
   dispatch?: (ctx: { runId?: string; runTag: string }) => RunAgent;
 }
@@ -98,13 +102,16 @@ export async function runSimulation(o: SimulationOptions): Promise<SimulationRes
   try {
     const runAgent: RunAgent = o.dispatch
       ? o.dispatch({ runId, runTag })
-      : (persona, goal, brief) =>
-          runAgentSession(
-            { browser: browser!, llm: o.llm, origin, maxSteps: o.maxSteps, artifacts, emailOf, inbox: o.inbox, caps: o.caps, price: o.price, shouldStop, store, runId, browserStateDir: o.browserStateDir },
+      : async (persona, goal, brief) => {
+          const session = await runAgentSession(
+            { browser: browser!, llm: o.llmFor?.(persona) ?? o.llm, origin, maxSteps: o.maxSteps, artifacts, emailOf, inbox: o.inbox, caps: o.caps, price: o.price, shouldStop, store, runId, browserStateDir: o.browserStateDir },
             persona,
             goal,
             brief,
           );
+          o.onAgentDone?.(session);
+          return session;
+        };
     const perUnit = await mapWithConcurrency(o.units, o.concurrency, (unit) => runUnit(unit, o.goal, { runAgent, emailOf, inbox: o.inbox }));
     const sessions = perUnit.flat();
     if (o.judge) {

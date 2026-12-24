@@ -16,6 +16,7 @@ Usage: npx debutly [command] [flags]
   run          the agents, with the settings in ${CONFIG_FILE} (the default command)
   doctor       checks the key, the browser, the config and that the app answers
   perceive     skeptical-buyer evaluators judge your pages, variants or an idea
+  mcp          lets Claude Code or Codex play the agents, on your own plan and without a key
   hear         checks a run's screen-reader findings with NVDA (Windows) or VoiceOver (macOS)
   worker       an agent worker for queued runs
   cancel       stops a run: cancel <run id> --store <url>
@@ -93,6 +94,9 @@ try {
     case "perceive":
       handOver("./perceive.ts", args);
       await import("./perceive");
+      break;
+    case "mcp":
+      await import("./mcp");
       break;
     case "hear":
       handOver("./hear-cli.ts", args);

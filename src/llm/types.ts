@@ -34,3 +34,11 @@ export class OutOfCreditsError extends Error {
     this.name = "OutOfCreditsError";
   }
 }
+
+/** The run was stopped while an agent waited for its reply: the agent ends as cancelled, not as an error. */
+export class RunCancelledError extends Error {
+  constructor() {
+    super("run cancelled");
+    this.name = "RunCancelledError";
+  }
+}
