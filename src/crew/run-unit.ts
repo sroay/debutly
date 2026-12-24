@@ -36,13 +36,13 @@ const notInvited = (unitId: string, p: Persona, why: string): Session =>
  * actually reached their inbox, sharing the company brief and what the owner reported.
  */
 export async function runUnit(unit: CustomerUnit, goal: string, deps: UnitDeps): Promise<Session[]> {
-  if (unit.kind === "individual") return [tag(await deps.runAgent(unit.person, goal, undefined), unit.id, unit.person)];
+  if (unit.kind === "individual") return [tag(await deps.runAgent(unit.person, goal || unit.person.goal, undefined), unit.id, unit.person)];
 
   const { business, owner, employees } = unit;
   const brief = companyBrief(business);
   const team = employees.map((e) => ({ name: e.name, role: e.role, email: deps.emailOf(e) }));
   const ownerSession = tag(
-    await deps.runAgent(owner, ownerGoal(goal, team), `${brief}\nYou run ${business.name} and decide which plan and how many seats to buy.`),
+    await deps.runAgent(owner, ownerGoal(goal || owner.goal, team), `${brief}\nYou run ${business.name} and decide which plan and how many seats to buy.`),
     unit.id,
     owner,
   );

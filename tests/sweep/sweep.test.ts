@@ -5,7 +5,7 @@ import { testerUnits } from "../../src/agent/tester";
 import { execute } from "../../src/browser/execute";
 import { observe } from "../../src/browser/observe";
 import { detectFindings } from "../../src/detect/findings";
-import { runSweep } from "../../src/sweep/sweep";
+import { isPrivate, runSweep } from "../../src/sweep/sweep";
 import { settingChecks } from "../../src/sweep/checks";
 import type { Session } from "../../src/types";
 import { startFaultyApp } from "../helpers/faulty-app";
@@ -58,6 +58,16 @@ describe("the page check", () => {
     expect(titles.filter((t) => /Old offer/.test(t))).toHaveLength(1);
     expect(app.seen).not.toContain("/logout");
   });
+});
+
+it("takes a page for private only with reason to", () => {
+  const visited = (...steps: ReturnType<typeof visit>[]): Session[] => [{ agentId: "p1", personaName: "A", goal: "", outcome: "success", outcomeNote: "", steps }];
+  const before = visited(visit("/signup", ""), visit("/check-email", ""), visit("/app", ""), visit("/app/list", ""));
+  const refused = new Set(["/app"]);
+  expect(isPrivate("/check-email", "Check your inbox", refused, before, app.url)).toBe(false);
+  expect(isPrivate("/app/list", "Rows", refused, before, app.url)).toBe(true);
+  const typed = visited({ ...visit("/new", ""), action: { type: "fill", id: 1, text: "Dana Fields" } } as never, visit("/clients/1", ""));
+  expect(isPrivate("/clients/1", "Client Dana Fields", new Set(), typed, app.url)).toBe(true); // nothing is guarded, but it shows a stranger what was typed
 });
 
 it("says which settings are wrong, and nothing when they are right", () => {

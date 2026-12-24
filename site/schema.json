@@ -24,7 +24,7 @@
         "both"
       ],
       "default": "customer",
-      "description": "Who uses the app. customer: people like yours, trying to reach the goal. tester: software testers and an automatic page check, looking for what is broken or badly set up. both: customers and testers. Customers need a goal, and an icp or a description of each one."
+      "description": "Who uses the app. customer: people like yours, trying to reach the goal. tester: software testers and an automatic page check, looking for what is broken or badly set up. both: customers and testers. Customers need a goal and an icp, or a description of each one that says what they want."
     },
     "goal": {
       "type": "string",

@@ -77,7 +77,7 @@ export async function generatePersonas(llm: LlmClient, icp: string, count: numbe
   const parsed = await ask(
     llm,
     system,
-    `${customersAre(icp)}Return a JSON array of ${count} distinct personas${oneEach(profiles)}. Each item: ${PERSONA_SHAPE}.${withRequest(languages)}`,
+    `${customersAre(icp)}Return a JSON array of ${count} distinct personas${oneEach(profiles)} Each item: ${PERSONA_SHAPE}.${withRequest(languages)}`,
     z.array(PersonaSchema).min(profiles.length, `there should be ${profiles.length}, one for each description`),
   );
   return parsed.slice(0, count).map((persona, i) => ({ id: `p${i + 1}`, ...persona, ...(profiles[i] ? { profile: profiles[i] } : {}) }));
@@ -97,7 +97,7 @@ export interface UnitOptions {
 const customersAre = (icp: string) => (icp ? `Ideal customer profile:\n${icp}\n\n` : "");
 /** Asked for by description, a customer has to be that one: a run compares them by it. */
 const oneEach = (profiles: string[]) =>
-  profiles.length ? `, one for each of these descriptions, in this order (keep to all that a description says, make up the rest, and give each a goal that fits it):\n${profiles.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n` : "";
+  profiles.length ? `, one for each of these descriptions, in this order (keep to all that a description says, make up the rest, and give each a goal that fits it):\n${profiles.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n\n` : ".";
 
 const withRequest = (languages: string[]) => (languages.length ? ` ${languageRequest(languages)}` : "");
 
@@ -110,7 +110,7 @@ export async function generateUnits(llm: LlmClient, icp: string, o: UnitOptions)
   const parsed = await ask(
     llm,
     BUSINESS_SYSTEM,
-    `${customersAre(icp)}Return a JSON array of ${o.count} distinct businesses${oneEach(o.profiles ?? [])}. Each item: {"business": {"name": string, "archetype": string, "size": number of people, "monthlyBudget": number in USD they would spend on a tool like this, "goal": string}, "owner": the decision-maker, ${PERSONA_SHAPE}, "employees": ${o.employees} employees, each ${PERSONA_SHAPE.slice(0, -1)}, "role": their job title}}.${withRequest(o.languages ?? [])}`,
+    `${customersAre(icp)}Return a JSON array of ${o.count} distinct businesses${oneEach(o.profiles ?? [])} Each item: {"business": {"name": string, "archetype": string, "size": number of people, "monthlyBudget": number in USD they would spend on a tool like this, "goal": string}, "owner": the decision-maker, ${PERSONA_SHAPE}, "employees": ${o.employees} employees, each ${PERSONA_SHAPE.slice(0, -1)}, "role": their job title}}.${withRequest(o.languages ?? [])}`,
     z.array(BusinessUnitSchema).min(o.profiles?.length ?? 0, `there should be ${o.profiles?.length ?? 0}, one for each description`),
   );
   return parsed.slice(0, o.count).map((u, i) => {

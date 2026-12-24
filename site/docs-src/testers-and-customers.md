@@ -1,0 +1,66 @@
+---
+title: Testers and customers
+description: Debutly tests an app two ways. Testers look for what is broken or badly set up, customers show how it feels to use. Choose how many of each, and who they are.
+---
+
+# Testers and customers
+
+Debutly works two ways, alone or together:
+
+- **Testers** work like software testers. They go through pages, forms, accounts and lists, try wrong input, do the sums, and note what is broken, wrong or badly set up, so you can fix it.
+- **Customers** are people who want something from your app. They show what it is like to arrive there: what they press, where it takes them, whether they find what they came for, how long they wait, and where they give up.
+
+```json
+{
+  "url": "http://localhost:3000",
+  "goal": "Sign up, find jobs that fit you and save one",
+  "as": "both",
+  "testers": 2,
+  "customers": [
+    "looking for a job in finance",
+    "a software developer who works with Java",
+    "a software developer who works with Python",
+    "a shop assistant looking for work in retail",
+    "a nurse who wants to move to another hospital"
+  ]
+}
+```
+
+With Claude Code or Codex, say it in your own words instead: *"Test http://localhost:3000 with two testers and five customers: one looking for a finance job, two developers with different skills, one in retail and a nurse."*
+
+## Choosing customers
+
+`customers` is a number, or a list that says who each one is. With a list, Debutly gives each person a name and a background and keeps to your description. The report shows how each one fared, so you can see that the nurse found nothing while the developers did.
+
+With a number, Debutly makes up people like the ones in `icp`. Customers need a `goal` and an `icp`. When you describe each one, both can be left out: each person then goes after what you described.
+
+Some customers use a phone, and the first few have an access need (`"inclusion": "off"` leaves those out).
+
+## Choosing testers
+
+`testers` is a number from 1 to 5, or a list of up to 10 that says what each one looks at.
+
+| Name | What it looks at |
+|---|---|
+| `pages` | Every page, link and button: does each go where it says, and is what it shows right? |
+| `forms` | Whether what is saved is really saved, and what happens with wrong input. |
+| `accounts` | Signing up and in, passwords, and who may see what. |
+| `data` | Lists, search, sums, dates and limits. |
+| `design` | How it looks and how easy it is to use, on a computer and a phone. This tester is shown pictures of the pages. |
+| `function` | The first four together. |
+
+Anything else is taken as your own words: `"security"`, `"the Arabic version"`, `"what happens when someone cancels"`. Those testers see pictures of the pages too.
+
+Given a number, testers share the areas. With two, one takes `function` and one takes `design`. With five, each has one area. A tester with more areas gets more steps.
+
+## The page check
+
+After the testers, Debutly opens every page they found, without any AI, signed out and signed in. It measures loading times, follows links, and looks for missing images, images without a description, pages too wide for a phone, cookies and headers that are set wrong, and private pages that open for a stranger. It only opens pages: it never submits a form or follows a link that signs out or deletes.
+
+## Which to use
+
+- **After a change:** testers for the area you changed, for example `"testers": ["forms"]`.
+- **Before a launch:** both.
+- **When people sign up but don't stay:** customers, described like the people you lose.
+
+What testers and customers note is a lead, not a verdict: check it by hand or in the code. A run that finds nothing doesn't prove that nothing is wrong. **What was tested** in the [report](/docs/reports) lists what each tester covered and the pages nobody opened.

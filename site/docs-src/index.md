@@ -5,7 +5,7 @@ description: How to rehearse your launch with Debutly. AI agents use a test copy
 
 # Debutly docs
 
-Debutly sends AI agents through a test copy of your web app, as if they were your first customers. In a real browser they sign up, confirm their email, pick a plan, invite teammates and use the product. Then they tell you what broke, where they got stuck and where they gave up, with the steps to reproduce each problem and screenshots.
+Debutly sends AI agents through a test copy of your web app, as if they were your first customers. In a real browser they sign up, confirm their email, pick a plan, invite teammates and use the product. Then they tell you what broke, where they got stuck and where they gave up, with the steps to reproduce each problem and screenshots. It can also send [software testers](/docs/testers-and-customers), who go looking for what is broken or badly set up.
 
 It runs on your machine, played by Claude Code or Codex on the plan you already have, or by a model of your choice with your own key. With a key, a quick run costs a few cents and can run unattended in GitHub Actions.
 
@@ -13,6 +13,7 @@ It runs on your machine, played by Claude Code or Codex on the plan you already 
 
 - **[Quick start](/docs/quick-start).** Your first run in about five minutes: `npx debutly init`, a key, `npx debutly`.
 - **[Use your Claude or ChatGPT plan](/docs/your-plan).** No key: your coding assistant plays the customers.
+- **[Testers and customers](/docs/testers-and-customers).** The two ways to test, and how to choose how many of each and who they are.
 - **[GitHub Actions](/docs/github-actions).** Run the agents on a schedule against a throwaway copy of your app.
 - **[Reading the report](/docs/reports).** What each finding means, how sure Debutly is, and what it leaves out.
 

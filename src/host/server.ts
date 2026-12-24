@@ -55,7 +55,7 @@ const START = z.object({
   as: z.enum(RUN_AS).optional().describe("customer: people try to reach the goal (default). tester: software testers and an automatic page check look for what is broken. both."),
   testers: z.union([z.number().int().min(1).max(TESTER_AREAS.length), z.array(z.string()).min(1).max(MAX_TESTERS)]).optional().describe(`How many testers (default 2: one checks that everything works, one looks at design and ease of use), or a list of what each one looks at: ${TESTER_AREAS.join(", ")}, function (the first four together), or in the user's own words, e.g. ["function", "design", "security"].`),
   url: z.string().optional().describe("Where the test copy runs, e.g. http://localhost:3000. Never the live site."),
-  goal: z.string().optional().describe('What the customers try to do, e.g. "Sign up, choose a plan and invite a teammate". For testers alone: what to test first, if anything.'),
+  goal: z.string().optional().describe('What the customers try to do, e.g. "Sign up, choose a plan and invite a teammate". Not needed when customers says what each one wants. For testers alone: what to test first, if anything.'),
   icp: z.string().optional().describe("Who the customers are, in a sentence. Not needed when customers describes each one."),
   customers: z.union([z.number().int().min(1).max(10), z.array(z.string()).min(1).max(10)]).optional().describe('How many people (businesses, with unit business), or a list that says who each one is, e.g. ["looking for a job in finance", "a software developer who knows Java", "a nurse"]. Default 3, or 5 with testers.'),
   unit: z.enum(["individual", "business"]).optional().describe("business: an owner who signs up and invites employees (needs mailpit)."),
@@ -207,8 +207,8 @@ export function hostServer(deps: ServerDeps): { server: McpServer; close: () => 
     await settled(r);
     const testers = settings.testers.length ? `${settings.testers.length} tester${settings.testers.length === 1 ? "" : "s"} (${testerNames(settings)}) and the page check` : "";
     if (settings.as === "tester" && !people) return say(`Run started against ${settings.url}: ${testers}.${settings.goal ? `\nFirst: ${settings.goal}` : ""}\n\n${standing(r)}`);
-    const crew = people ? `the ${peopleCount(people)} people of an earlier run` : settings.unit === "business" ? `${settings.units} businesses, an owner and ${settings.employees} employees each` : `${settings.units} customers`;
-    return say(`Run started against ${settings.url}: ${crew}, up to ${settings.maxSteps} steps each${testers && !people ? `, and ${testers}` : ""}.\nGoal: ${settings.goal}\n\n${standing(r)}`);
+    const crew = people ? `the ${peopleCount(people)} people of an earlier run` : settings.unit === "business" ? `${settings.units} businesses, an owner and ${settings.employees} employees each` : `${settings.units} customer${settings.units === 1 ? "" : "s"}`;
+    return say(`Run started against ${settings.url}: ${crew}, up to ${settings.maxSteps} steps each${testers && !people ? `, and ${testers}` : ""}.${settings.goal ? `\nGoal: ${settings.goal}` : ""}\n\n${standing(r)}`);
   }
 
   server.registerTool(

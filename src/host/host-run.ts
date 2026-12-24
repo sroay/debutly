@@ -97,9 +97,9 @@ export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: 
     sized: !!text(config.tier) || (asked.unit ?? config.unit) === "business",
   });
   const { as, profiles } = crew;
-  const missing = (as === "tester" ? (["url"] as const) : profiles.length ? (["url", "goal"] as const) : (["url", "goal", "icp"] as const)).filter((k) => !text(asked[k]) && !text(config[k]));
+  const missing = (as === "tester" ? (["url"] as const) : profiles.length ? (["url"] as const) : (["url", "goal", "icp"] as const)).filter((k) => !text(asked[k]) && !text(config[k]));
   if (missing.length) {
-    const what = { url: "url (where the test copy of the app runs)", goal: "goal (what the customers try to do)", icp: "icp (who the customers are, or a list of customers that describes each one)" };
+    const what = { url: "url (where the test copy of the app runs)", goal: "goal (what the customers try to do; not needed with a list of customers that says what each one wants)", icp: "icp (who the customers are, or a list of customers that describes each one)" };
     throw new Error(`A run needs ${missing.map((k) => what[k]).join(", ")}: pass it, or put it in debutly.json.`);
   }
   const url = text(asked.url) ?? text(config.url)!;
@@ -125,7 +125,7 @@ export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: 
     testerSteps: steps === undefined ? undefined : count(steps, "maxSteps", 1),
     url,
     // The goal in debutly.json is the customers'; testers alone only take one they were given.
-    goal: text(asked.goal) ?? (as === "tester" ? "" : text(config.goal)!),
+    goal: text(asked.goal) ?? (as === "tester" ? "" : (text(config.goal) ?? "")),
     icp: text(asked.icp) ?? text(config.icp) ?? "",
     unit,
     units: Math.max(1, Math.min(size.units, most)),

@@ -20,6 +20,7 @@ describe("who a run sends", () => {
     expect(crewFor({ goal: "g", icp: "i" })).toEqual({ as: "customer", profiles: [], customers: undefined, testers: [] });
   });
   it("takes a description of each customer and tester", () => {
+    expect(hostSettings({ url: "http://localhost:1", customers: JOBS }, {}, ".")).toMatchObject({ goal: "", profiles: JOBS }); // each description says what they want
     const crew = crewFor({ customers: JOBS, testers: ["tech", "UI/UX", "security"], goal: "Find a job" });
     expect(crew).toMatchObject({ as: "both", customers: 5, profiles: JOBS });
     expect(crew.testers).toEqual([{ areas: ["pages", "forms", "accounts", "data"] }, { areas: ["design"] }, { areas: [], view: "security" }]);

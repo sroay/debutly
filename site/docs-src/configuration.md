@@ -29,14 +29,17 @@ In `debutly.json` a setting is camelCased; as a flag it is written with dashes: 
 | Setting | Default | What it does |
 |---|---|---|
 | `url` | (required) | Where the test copy of your app runs. |
-| `goal` | (required) | What the agents try to get done, in a sentence. |
-| `icp` | (required) | Who your customers are. Debutly casts people like them. |
+| `as` | `customer` | `customer`, `tester` or `both`. See [Testers and customers](/docs/testers-and-customers). |
+| `goal` | (required for customers, unless `customers` describes them) | What the customers try to get done, in a sentence. For testers alone: what to test first. |
+| `icp` | (required for customers, unless `customers` describes them) | Who your customers are. Debutly casts people like them. |
+| `customers` | from the tier, or 5 with testers | How many customers (people or businesses), or a list that says who each one is. On the command line, repeat the flag: `--customers "a nurse" --customers "a shop assistant"`. |
+| `testers` | `2` when testers are asked for | How many testers, 1 to 5, or a list of what each one looks at. |
 | `unit` | `individual` | `individual`: one person per customer. `business`: an owner and teammates per customer. See [Teams and invites](/docs/teams). |
 | `tier` | `quick` | Run size. `quick`: 3 customers, owners only. `standard`: 10 customers with 2 teammates each. `deep`: 30 with 3 each. |
-| `agents` | from the tier | How many customers (people or businesses). |
+| `agents` | from the tier | The older name for `customers`, as a number. |
 | `employees` | from the tier | Teammates per business, 0 to 4. |
 | `maxCost` | none | Refuse to start a run that could cost more than this, in US dollars. |
-| `maxSteps` | `30` | Most actions one agent takes before it stops. |
+| `maxSteps` | `30` for a customer, `45` to `100` for a tester | Most actions one agent takes before it stops. |
 | `inclusion` | `on` | `off` leaves out the screen-reader, low-vision, slow-connection and non-native English agents. |
 | `languages` | none | Your customers' first languages as codes, such as `ar,en`. Agents take them in turn, each with their browser set to their language. An Arabic-first agent switches the site to Arabic when it can, writes its name in Arabic script, and types numbers as an Arabic phone keyboard does (٠٥٠…). |
 | `concurrency` | `3` | How many agents use the app at once. |

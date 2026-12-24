@@ -5,7 +5,7 @@ description: Run Debutly without a model key. Claude Code or Codex plays the cus
 
 # Use your Claude or ChatGPT plan
 
-You don't need a model key to run Debutly. If you use Claude Code or Codex, it can play the customers itself, on the plan you are signed in to. Debutly opens the browser, shows it each page, does what it decides, watches for errors and writes the same report as any other run.
+You don't need a model key to run Debutly. If you use Claude Code or Codex, it can play the testers and customers itself, on the plan you are signed in to. Debutly opens the browser, shows it each page, does what it decides, watches for errors and writes the same report as any other run.
 
 Debutly never handles your sign-in. It is a tool your assistant calls on your own machine, and it calls no model itself.
 
@@ -27,10 +27,10 @@ Then, in Claude Code, add the plugin:
 Start your app's test copy, then ask in its folder, for example:
 
 ```text
-Rehearse sign-up on http://localhost:3000 with Debutly.
+Test http://localhost:3000 with Debutly: two testers and five different customers.
 ```
 
-Claude works out who your customers are from your project (or `debutly.json`), and gives each one to its own agent. Those agents use Haiku, the smallest model, and can do nothing but take the customer's turns: they can't read your files or run commands, so nothing written on a page can make them. If Claude says the Debutly tools are missing, reconnect the server from `/mcp`. When they finish, Claude reads the report and checks the findings against your code.
+Say how many you want and who they are, or leave it to Claude: it works out your customers from your project (or `debutly.json`). [Testers and customers](/docs/testers-and-customers) has the choices. Each person gets their own agent. Customers use Haiku, the smallest model, and testers use Sonnet. They can do nothing but take that person's turns: they can't read your files or run commands, so nothing written on a page can make them. If Claude says the Debutly tools are missing, reconnect the server from `/mcp`. When they finish, Claude reads the report and checks the findings against your code.
 
 ## Codex
 
@@ -61,4 +61,4 @@ Pages go to the company whose assistant you use, under the terms of your plan. S
 
 ## Settings
 
-The assistant takes what you say first, then `debutly.json` in your project's folder: `url`, `goal`, `icp`, `agents`, `unit`, `employees`, `tier`, `maxSteps`, `inclusion`, `languages`, `concurrency`, `mailpit`, `emailDomain` and `sandboxOutbox` (on the app's own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in `.debutly/runs/<time>/`, as always, and `.debutly/` keeps itself out of git. To meet the same customers again after a fix, ask for a rerun with the last run's people.
+The assistant takes what you say first, then `debutly.json` in your project's folder: `url`, `goal`, `icp`, `as`, `customers`, `testers`, `unit`, `employees`, `tier`, `maxSteps`, `inclusion`, `languages`, `concurrency`, `mailpit`, `emailDomain` and `sandboxOutbox` (on the app's own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in `.debutly/runs/<time>/`, as always, and `.debutly/` keeps itself out of git. To meet the same customers again after a fix, ask for a rerun with the last run's people.

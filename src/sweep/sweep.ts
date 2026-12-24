@@ -56,6 +56,26 @@ export function pagesSeen(sessions: Session[], origin: string): Map<string, stri
   return seen;
 }
 
+/** Shorter ones ("yes", "20") are on many pages. */
+const TELLING_CHARS = 5;
+
+/**
+ * Whether a page belongs to those who have signed in. Coming to it only as an agent doesn't make it
+ * so: "check your email" comes before signing in, and was reported as open to strangers
+ * (2026-12-25). It is private when agents only came to it after a page that turned a stranger
+ * away, or when it shows a stranger something an agent typed.
+ */
+export function isPrivate(path: string, shown: string, refused: ReadonlySet<string>, sessions: Session[], origin: string): boolean {
+  const typed = sessions.flatMap((s) => s.steps.flatMap(({ action }) => (action.type === "fill" && action.text.trim().length >= TELLING_CHARS ? [action.text.trim()] : [])));
+  if (typed.some((t) => shown.includes(t))) return true;
+  const visits = sessions.flatMap((s) => {
+    const paths = s.steps.flatMap(({ observation: { url } }) => (URL.canParse(url) && new URL(url).origin === origin ? [new URL(url).pathname] : []));
+    const first = paths.indexOf(path);
+    return first < 0 ? [] : [paths.slice(0, first).some((p) => refused.has(p))];
+  });
+  return visits.length > 0 && visits.every(Boolean);
+}
+
 /**
  * Opens every page it can find and measures it, with no model: first as a stranger, then with a
  * signed-in agent's session, and at last the pages a stranger was never shown, as a stranger. It
@@ -186,19 +206,31 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     const page = await context.newPage();
     const signals = new SignalCollector(page);
     const paths = [...seen].filter(([path]) => !publicPaths.has(path) && !FILE.test(path) && !LEAVES.test(path.replace(/[-_/]/g, " ")) && !ACTS.test(path.replace(/[-_/]/g, " ")));
-    const perKind = new Map<string, number>();
-    let tried = 0;
+    const kinds = new Set<string>();
+    const refused = new Set<string>();
+    const opens: { path: string; text: string; shown: string }[] = [];
     for (const [path, text] of paths) {
       const kind = pageKind(path);
-      if (tried >= MAX_PRIVATE || (perKind.get(kind) ?? 0) >= 1 || (await o.shouldStop?.())) continue;
-      perKind.set(kind, 1);
-      tried++;
+      if (kinds.size >= MAX_PRIVATE || kinds.has(kind) || (await o.shouldStop?.())) continue;
+      kinds.add(kind);
+      const opened = await open(page, path);
+      await settle(page);
+      if (!opened?.response) continue;
+      // Sent to sign in, refused, or shown something else: as it should be.
+      if (opened.response.status() >= 400 || pathOf(page.url()) !== path) refused.add(path);
+      else {
+        const shown = (await observe(page).catch(() => undefined))?.text;
+        if (shown && showsTheSame(text, shown)) opens.push({ path, text, shown });
+      }
+    }
+    signals.drain();
+    for (const { path, text, shown } of opens) {
+      if (!isPrivate(path, shown, refused, o.sessions ?? [], o.origin) || (await o.shouldStop?.())) continue;
       signals.mark();
       const opened = await open(page, path);
       await signals.answers(o.shouldStop);
       await settle(page);
-      // Sent to sign in, refused, or shown something else: as it should be.
-      if (!opened?.response || opened.response.status() >= 400 || pathOf(page.url()) !== path) {
+      if (!opened?.response || pathOf(page.url()) !== path) {
         signals.drain();
         continue;
       }
@@ -208,7 +240,7 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
         continue;
       }
       await record(page, observation, signals, "Page check, signed out, on a page only signed-in agents had come to.", [
-        { kind: "check", check: "open_page", url: page.url(), subject: kind, title: `${path} opens without signing in`, detail: `Agents came to this page only after signing in, and no public page links to it. A browser that never signed in shows most of the same content there. If it isn't meant to be public, the page or the data behind it has no check of who is asking.` },
+        { kind: "check", check: "open_page", url: page.url(), subject: pageKind(path), title: `${path} opens without signing in`, detail: `Agents came to this page only after signing in, and no public page links to it. A browser that never signed in shows most of the same content there. If it isn't meant to be public, the page or the data behind it has no check of who is asking.` },
       ]);
     }
     await page.close();

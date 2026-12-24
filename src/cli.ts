@@ -100,7 +100,7 @@ try {
   process.exit(1);
 }
 const wantCustomers = crew.as !== "tester";
-if (!values.url || (wantCustomers && (!values.goal || (!values.icp && !crew.profiles.length))) || (unitKind !== "individual" && unitKind !== "business")) {
+if (!values.url || (wantCustomers && !crew.profiles.length && (!values.goal || !values.icp)) || (unitKind !== "individual" && unitKind !== "business")) {
   console.error(
     'Usage: npx debutly (settings in debutly.json; npx debutly init writes one) or npx debutly --url <url> --goal "<goal>" --icp "<ideal customer profile>" [--as customer|tester|both] [--customers N | --customers "<who>" --customers "<who>"] [--testers N | --testers design --testers "<what to look at>"] [--unit individual|business] [--tier quick|standard|deep] [--employees N] [--max-cost USD] [--inclusion on|off] [--max-steps 30] [--concurrency 3] [--out runs/x] [--mailpit http://127.0.0.1:54324] [--email-domain agents.test] [--sandbox-outbox http://localhost:3000/api/sandbox/outbox] [--store postgres://…] [--app name] [--trigger nightly|pr|manual] [--ci-url url] [--screenshot-days 7] [--browser-state dir] [--queue redis://…] [--agent-token-cap N] [--agent-minutes N] [--evaluators N] [--people runs/x/people.json]',
   );

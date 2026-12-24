@@ -22,6 +22,14 @@ Minor and low-confidence findings are left for the full list below.
 
 To see whether a fix worked, run the same agents again: `npx debutly --people <earlier report folder>/people.json`. Without it, each run meets new people, and access needs change from day to day.
 
+## How it was for each customer
+
+For each customer: whether they got what they came for, in how many steps, and how easy they found it from 1 to 5; their way through the app, page by page, with what they pressed; what kept them waiting; and what they noted on the way.
+
+## What was tested
+
+With [testers](/docs/testers-and-customers): what each one covered, how many pages it opened and controls it used, and in its own words what it checked. Then the pages that something links to and nobody opened.
+
 ## Agent outcomes
 
 One line per agent: who it was, any access need, its first language when the run has `languages`, and how it ended.
@@ -45,6 +53,13 @@ Each finding says what went wrong, how many of the agents who reached that page 
 
 | Finding | What it means |
 |---|---|
+| Noted by an agent | A tester or a customer said that something was wrong, in its own words, and what it expected. Two who noted the same thing are listed once, with high confidence; one alone has medium. Check it by hand. |
+| Does nothing | Someone pressed a button, and the app sent nothing, went nowhere and changed nothing on the page. |
+| Link to the live site | The test copy links to your product's own live site, where a tester would sign up for real. The agent is brought back. |
+| Broken link, broken image | The page check followed a link to a page that doesn't exist, or found an image that doesn't load. |
+| Image without a description | An image has no `alt`, so a screen reader can't say what it shows. |
+| Setting | Something in how the app is set up: a sign-in cookie that scripts can read, missing security headers, a missing page that answers 200, or an error page that shows the server's code. A test copy often differs from the live site here, so check both. |
+| Open to strangers | A page that only signed-in agents had found opened with the same content for someone who isn't signed in. |
 | HTTP error | A request returned 4xx or 5xx. 404s at addresses an agent made up itself are left out. |
 | Error in a successful reply | A request answered 200 OK, but its reply (GraphQL) held an error and no result, so the page may show nothing. The error message is quoted. A reply with a partial result is not counted. |
 | JavaScript error | An uncaught error on the page. |
@@ -52,7 +67,7 @@ Each finding says what went wrong, how many of the agents who reached that page 
 | Can't click | Something that is part of the page kept covering a control, such as a fixed bar or an invisible layer over everything, so a person can't press it either. A click caught by something open over the page (a dialog, tour step, menu or dropdown list, or the backdrop dimming the page behind one) isn't a finding: the agent is told what is open and to close it first, as a person would. |
 | Unlabeled control | A button, link or field with no name, which a screen reader announces only as "button". Each finding says where the control is, by the named controls around it, and which icon it shows when the page's markup names one ("the trash icon"). Controls that Tab can't reach (disabled, or out of the tab order) and controls that have only a description are reported apart, as minor. |
 | Named only by its placeholder | A field with no label, which a screen reader names by its placeholder (a password's dots read as "13 bullet"). The placeholder is gone once someone types. |
-| Slow page | The page took over 10 seconds to arrive. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site. |
+| Slow page | The first page took over 10 seconds to arrive, or a page or an answer took over 5 seconds after a press. If the same page came quickly another time, it is minor and says so. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site. |
 | Agent stuck | An agent did the same thing three times on one page and nothing changed. |
 | Can't reach with the keyboard | The screen-reader agent couldn't move focus to a control: it isn't in the tab order. |
 | Enter doesn't press a button | The screen-reader agent pressed Enter on a button and nothing happened; Space pressed it. Most keyboard users press Enter, and stop there. Debutly tries Space only when Enter left the page looking exactly the same and sent nothing, so a button is never pressed twice. |

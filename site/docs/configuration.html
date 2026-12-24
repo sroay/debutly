@@ -42,6 +42,7 @@
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
 <li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li class="here"><a href="/docs/configuration" aria-current="page">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -71,6 +72,7 @@
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
 <li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li class="here"><a href="/docs/configuration" aria-current="page">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -126,14 +128,29 @@
 <td>Where the test copy of your app runs.</td>
 </tr>
 <tr>
+<td><code>as</code></td>
+<td><code>customer</code></td>
+<td><code>customer</code>, <code>tester</code> or <code>both</code>. See <a href="/docs/testers-and-customers">Testers and customers</a>.</td>
+</tr>
+<tr>
 <td><code>goal</code></td>
-<td>(required)</td>
-<td>What the agents try to get done, in a sentence.</td>
+<td>(required for customers, unless <code>customers</code> describes them)</td>
+<td>What the customers try to get done, in a sentence. For testers alone: what to test first.</td>
 </tr>
 <tr>
 <td><code>icp</code></td>
-<td>(required)</td>
+<td>(required for customers, unless <code>customers</code> describes them)</td>
 <td>Who your customers are. Debutly casts people like them.</td>
+</tr>
+<tr>
+<td><code>customers</code></td>
+<td>from the tier, or 5 with testers</td>
+<td>How many customers (people or businesses), or a list that says who each one is. On the command line, repeat the flag: <code>--customers &quot;a nurse&quot; --customers &quot;a shop assistant&quot;</code>.</td>
+</tr>
+<tr>
+<td><code>testers</code></td>
+<td><code>2</code> when testers are asked for</td>
+<td>How many testers, 1 to 5, or a list of what each one looks at.</td>
 </tr>
 <tr>
 <td><code>unit</code></td>
@@ -148,7 +165,7 @@
 <tr>
 <td><code>agents</code></td>
 <td>from the tier</td>
-<td>How many customers (people or businesses).</td>
+<td>The older name for <code>customers</code>, as a number.</td>
 </tr>
 <tr>
 <td><code>employees</code></td>
@@ -162,7 +179,7 @@
 </tr>
 <tr>
 <td><code>maxSteps</code></td>
-<td><code>30</code></td>
+<td><code>30</code> for a customer, <code>45</code> to <code>100</code> for a tester</td>
 <td>Most actions one agent takes before it stops.</td>
 </tr>
 <tr>
@@ -355,7 +372,7 @@
 
       </article>
       <nav class="pager" aria-label="Previous and next page">
-        <a class="pager-prev" href="/docs/your-plan"><span>Previous</span>Use your plan</a>
+        <a class="pager-prev" href="/docs/testers-and-customers"><span>Previous</span>Testers and customers</a>
         <a class="pager-next" href="/docs/github-actions"><span>Next</span>GitHub Actions</a>
       </nav>
       <p class="edit"><a href="https://github.com/sroay/debutly/edit/master/site/docs-src/configuration.md">Edit this page on GitHub</a></p>

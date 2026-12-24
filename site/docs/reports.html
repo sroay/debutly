@@ -42,6 +42,7 @@
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
 <li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -71,6 +72,7 @@
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
 <li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -108,6 +110,10 @@
 </ol>
 <p>Minor and low-confidence findings are left for the full list below.</p>
 <p>To see whether a fix worked, run the same agents again: <code>npx debutly --people &lt;earlier report folder&gt;/people.json</code>. Without it, each run meets new people, and access needs change from day to day.</p>
+<h2 id="how-it-was-for-each-customer"><a class="anchor" href="#how-it-was-for-each-customer">How it was for each customer</a></h2>
+<p>For each customer: whether they got what they came for, in how many steps, and how easy they found it from 1 to 5; their way through the app, page by page, with what they pressed; what kept them waiting; and what they noted on the way.</p>
+<h2 id="what-was-tested"><a class="anchor" href="#what-was-tested">What was tested</a></h2>
+<p>With <a href="/docs/testers-and-customers">testers</a>: what each one covered, how many pages it opened and controls it used, and in its own words what it checked. Then the pages that something links to and nobody opened.</p>
 <h2 id="agent-outcomes"><a class="anchor" href="#agent-outcomes">Agent outcomes</a></h2>
 <p>One line per agent: who it was, any access need, its first language when the run has <code>languages</code>, and how it ended.</p>
 <div class="table-wrap"><table>
@@ -154,6 +160,34 @@
 </tr>
 </thead>
 <tbody><tr>
+<td>Noted by an agent</td>
+<td>A tester or a customer said that something was wrong, in its own words, and what it expected. Two who noted the same thing are listed once, with high confidence; one alone has medium. Check it by hand.</td>
+</tr>
+<tr>
+<td>Does nothing</td>
+<td>Someone pressed a button, and the app sent nothing, went nowhere and changed nothing on the page.</td>
+</tr>
+<tr>
+<td>Link to the live site</td>
+<td>The test copy links to your product&#39;s own live site, where a tester would sign up for real. The agent is brought back.</td>
+</tr>
+<tr>
+<td>Broken link, broken image</td>
+<td>The page check followed a link to a page that doesn&#39;t exist, or found an image that doesn&#39;t load.</td>
+</tr>
+<tr>
+<td>Image without a description</td>
+<td>An image has no <code>alt</code>, so a screen reader can&#39;t say what it shows.</td>
+</tr>
+<tr>
+<td>Setting</td>
+<td>Something in how the app is set up: a sign-in cookie that scripts can read, missing security headers, a missing page that answers 200, or an error page that shows the server&#39;s code. A test copy often differs from the live site here, so check both.</td>
+</tr>
+<tr>
+<td>Open to strangers</td>
+<td>A page that only signed-in agents had found opened with the same content for someone who isn&#39;t signed in.</td>
+</tr>
+<tr>
 <td>HTTP error</td>
 <td>A request returned 4xx or 5xx. 404s at addresses an agent made up itself are left out.</td>
 </tr>
@@ -183,7 +217,7 @@
 </tr>
 <tr>
 <td>Slow page</td>
-<td>The page took over 10 seconds to arrive. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site.</td>
+<td>The first page took over 10 seconds to arrive, or a page or an answer took over 5 seconds after a press. If the same page came quickly another time, it is minor and says so. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site.</td>
 </tr>
 <tr>
 <td>Agent stuck</td>

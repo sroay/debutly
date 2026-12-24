@@ -42,7 +42,7 @@ export function crewFor(w: CrewWish): Crew {
   const customers = numberOrList(w.customers, "customers");
   const testers = numberOrList(w.testers, "testers");
   // Naming testers asks for them; customers come too when there is something for them to do.
-  const as = w.as ?? (testers.count ? (w.goal && (w.icp || customers.count) ? "both" : "tester") : "customer");
+  const as = w.as ?? (testers.count ? (customers.list.length || (w.goal && (w.icp || customers.count)) ? "both" : "tester") : "customer");
   if (!(RUN_AS as readonly unknown[]).includes(as)) throw new Error(`as should be ${RUN_AS.join(", ")} (got "${as}").`);
   if (testers.list.length > MAX_TESTERS) throw new Error(`A run takes at most ${MAX_TESTERS} testers (got ${testers.list.length}).`);
   if (!testers.list.length && (testers.count ?? 0) > TESTER_AREAS.length) {
