@@ -7,18 +7,19 @@ description: How to rehearse your launch with Debutly. AI agents use a test copy
 
 Debutly sends AI agents through a test copy of your web app, as if they were your first customers. In a real browser they sign up, confirm their email, pick a plan, invite teammates and use the product. Then they tell you what broke, where they got stuck and where they gave up, with the steps to reproduce each problem and screenshots.
 
-It runs on your machine or in your own GitHub Actions, with your own model key. A quick run costs a few cents.
+It runs on your machine, played by Claude Code or Codex on the plan you already have, or by a model of your choice with your own key. With a key, a quick run costs a few cents and can run unattended in GitHub Actions.
 
 ## Start here
 
 - **[Quick start](/docs/quick-start).** Your first run in about five minutes: `npx debutly init`, a key, `npx debutly`.
+- **[Use your Claude or ChatGPT plan](/docs/your-plan).** No key: your coding assistant plays the customers.
 - **[GitHub Actions](/docs/github-actions).** Run the agents on a schedule against a throwaway copy of your app.
 - **[Reading the report](/docs/reports).** What each finding means, how sure Debutly is, and what it leaves out.
 
 ## What you need
 
 - Node.js 20.12 or later.
-- A model key. An [OpenRouter](https://openrouter.ai/keys) key is the simplest: one key, and Debutly picks models that are cheap and good at this. An Anthropic key works too.
+- Claude Code or Codex, or a model key. An [OpenRouter](https://openrouter.ai/keys) key is the simplest: one key, and Debutly picks models that are cheap and good at this. An Anthropic key works too.
 - A test copy of your app: on your machine, a staging site, or one built fresh in CI.
 
 > **Never point Debutly at production.** Agents create accounts, submit forms and pay with test cards. Use a local, staging or throwaway copy with test keys. [Test environments](/docs/test-environments) explains how to set one up.

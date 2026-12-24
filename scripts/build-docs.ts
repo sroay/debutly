@@ -16,6 +16,7 @@ const NAV: { section: string; pages: { slug: string; label: string }[] }[] = [
     pages: [
       { slug: "index", label: "Overview" },
       { slug: "quick-start", label: "Quick start" },
+      { slug: "your-plan", label: "Use your plan" },
       { slug: "configuration", label: "Configuration" },
       { slug: "github-actions", label: "GitHub Actions" },
     ],

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Use your Claude or ChatGPT plan · Debutly docs</title>
+  <meta name="description" content="Run Debutly without a model key. Claude Code or Codex plays the customers on the plan you already have, and Debutly drives the browser and writes the report.">
+  <link rel="canonical" href="https://debutly.dev/docs/your-plan">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://debutly.dev/docs/your-plan">
+  <meta property="og:title" content="Use your Claude or ChatGPT plan">
+  <meta property="og:description" content="Run Debutly without a model key. Claude Code or Codex plays the customers on the plan you already have, and Debutly drives the browser and writes the report.">
+  <meta property="og:image" content="https://debutly.dev/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#ECEEF0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Mono:wght@400;700&family=Atkinson+Hyperlegible+Next:wght@400;700&family=Big+Shoulders+Display:wght@800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/docs.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#content">Skip to content</a>
+
+  <header class="top">
+    <a class="wordmark" href="/" aria-label="Debutly home">
+      <span class="mark" aria-hidden="true"></span>Debutly
+    </a>
+    <nav aria-label="Main">
+      <a href="/docs" aria-current="false">Docs</a>
+      <a href="https://github.com/sroay/debutly">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="docs-layout">
+    <details class="docs-menu">
+      <summary>Docs menu</summary>
+      <nav aria-label="Docs">
+<h2 class="nav-section">Start</h2>
+<ul>
+<li><a href="/docs">Overview</a></li>
+<li><a href="/docs/quick-start">Quick start</a></li>
+<li class="here"><a href="/docs/your-plan" aria-current="page">Use your plan</a></li>
+<li><a href="/docs/configuration">Configuration</a></li>
+<li><a href="/docs/github-actions">GitHub Actions</a></li>
+</ul>
+<h2 class="nav-section">Guides</h2>
+<ul>
+<li><a href="/docs/test-environments">Test environments</a></li>
+<li><a href="/docs/data-and-privacy">Data and privacy</a></li>
+<li><a href="/docs/reports">Reading the report</a></li>
+<li><a href="/docs/teams">Teams and invites</a></li>
+<li><a href="/docs/buyers">What buyers think</a></li>
+<li><a href="/docs/dashboard">The dashboard</a></li>
+<li><a href="/docs/models-and-costs">Models and costs</a></li>
+</ul>
+<h2 class="nav-section">Tutorials</h2>
+<ul>
+<li><a href="/docs/tutorial-nextjs-supabase">Next.js and Supabase</a></li>
+</ul>
+<h2 class="nav-section">Help</h2>
+<ul>
+<li><a href="/docs/troubleshooting">Troubleshooting</a></li>
+</ul>
+      </nav>
+    </details>
+    <nav class="docs-nav" aria-label="Docs">
+<h2 class="nav-section">Start</h2>
+<ul>
+<li><a href="/docs">Overview</a></li>
+<li><a href="/docs/quick-start">Quick start</a></li>
+<li class="here"><a href="/docs/your-plan" aria-current="page">Use your plan</a></li>
+<li><a href="/docs/configuration">Configuration</a></li>
+<li><a href="/docs/github-actions">GitHub Actions</a></li>
+</ul>
+<h2 class="nav-section">Guides</h2>
+<ul>
+<li><a href="/docs/test-environments">Test environments</a></li>
+<li><a href="/docs/data-and-privacy">Data and privacy</a></li>
+<li><a href="/docs/reports">Reading the report</a></li>
+<li><a href="/docs/teams">Teams and invites</a></li>
+<li><a href="/docs/buyers">What buyers think</a></li>
+<li><a href="/docs/dashboard">The dashboard</a></li>
+<li><a href="/docs/models-and-costs">Models and costs</a></li>
+</ul>
+<h2 class="nav-section">Tutorials</h2>
+<ul>
+<li><a href="/docs/tutorial-nextjs-supabase">Next.js and Supabase</a></li>
+</ul>
+<h2 class="nav-section">Help</h2>
+<ul>
+<li><a href="/docs/troubleshooting">Troubleshooting</a></li>
+</ul>
+    </nav>
+
+    <main id="content" class="docs-page">
+      <article class="prose">
+<h1>Use your Claude or ChatGPT plan</h1>
+<p>You don&#39;t need a model key to run Debutly. If you use Claude Code or Codex, it can play the customers itself, on the plan you are signed in to. Debutly opens the browser, shows it each page, does what it decides, watches for errors and writes the same report as any other run.</p>
+<p>Debutly never handles your sign-in. It is a tool your assistant calls on your own machine, and it calls no model itself.</p>
+<h2 id="claude-code"><a class="anchor" href="#claude-code">Claude Code</a></h2>
+<p>Add the plugin once:</p>
+<pre><code class="language-text">/plugin marketplace add sroay/debutly
+/plugin install debutly@debutly
+</code></pre>
+<p>Start your app&#39;s test copy, then ask in its folder, for example:</p>
+<pre><code class="language-text">Rehearse sign-up on http://localhost:3000 with Debutly.
+</code></pre>
+<p>Claude works out who your customers are from your project (or <code>debutly.json</code>), and gives each one to its own agent. Those agents use Haiku, the smallest model, and can do nothing but take the customer&#39;s turns: they can&#39;t read your files or run commands, so nothing written on a page can make them. When they finish, Claude reads the report and checks the findings against your code.</p>
+<h2 id="codex"><a class="anchor" href="#codex">Codex</a></h2>
+<p>Add the tools once:</p>
+<pre><code class="language-bash">codex mcp add debutly -- npx -y debutly@latest mcp
+</code></pre>
+<p>Then ask as above. The first start downloads Debutly, which can take longer than the 10 seconds Codex allows. If Codex says the server didn&#39;t start, set <code>startup_timeout_sec = 120</code> under <code>[mcp_servers.debutly]</code> in <code>~/.codex/config.toml</code>.</p>
+<aside class="callout"><p><strong>Not tried in Codex yet.</strong> This follows Codex&#39;s documentation, but we have only tested Claude&#39;s models. <a href="https://github.com/sroay/debutly/issues">Tell us how it goes</a>. Without the plugin&#39;s limited agents, whoever plays the customers has your session&#39;s other tools too, so keep Codex&#39;s approvals on.</p>
+</aside>
+<h2 id="other-assistants"><a class="anchor" href="#other-assistants">Other assistants</a></h2>
+<p>Any assistant that can start a local MCP server works the same way: the command is <code>npx -y debutly@latest mcp</code>. The server explains to it how to play a run.</p>
+<h2 id="what-it-uses"><a class="anchor" href="#what-it-uses">What it uses</a></h2>
+<p>A run counts towards your plan&#39;s usage limits like any other work. Three customers with up to 30 steps each is a sensible first run. A run is limited to 10 customers.</p>
+<p>Pages go to the company whose assistant you use, under the terms of your plan. See <a href="/docs/data-and-privacy">Data and privacy</a>.</p>
+<h2 id="when-to-use-a-key-instead"><a class="anchor" href="#when-to-use-a-key-instead">When to use a key instead</a></h2>
+<ul>
+<li><strong>Unattended runs.</strong> GitHub Actions and schedules need a <a href="/docs/quick-start">model key</a>: a plan is for you at your desk.</li>
+<li><strong>Bigger runs</strong>, evaluators (<a href="/docs/buyers">What buyers think</a>), the <a href="/docs/dashboard">dashboard</a> and spreading agents over workers.</li>
+</ul>
+<h2 id="settings"><a class="anchor" href="#settings">Settings</a></h2>
+<p>The assistant takes what you say first, then <code>debutly.json</code> in your project&#39;s folder: <code>url</code>, <code>goal</code>, <code>icp</code>, <code>agents</code>, <code>unit</code>, <code>employees</code>, <code>tier</code>, <code>maxSteps</code>, <code>inclusion</code>, <code>languages</code>, <code>concurrency</code>, <code>mailpit</code>, <code>emailDomain</code> and <code>sandboxOutbox</code>. The report lands in <code>.debutly/runs/&lt;time&gt;/</code>, as always. To meet the same customers again after a fix, ask for a rerun with the last run&#39;s people.</p>
+
+      </article>
+      <nav class="pager" aria-label="Previous and next page">
+        <a class="pager-prev" href="/docs/quick-start"><span>Previous</span>Quick start</a>
+        <a class="pager-next" href="/docs/configuration"><span>Next</span>Configuration</a>
+      </nav>
+      <p class="edit"><a href="https://github.com/sroay/debutly/edit/master/site/docs-src/your-plan.md">Edit this page on GitHub</a></p>
+    </main>
+  </div>
+
+  <footer class="foot">
+    <p>Debutly is made by <a href="https://github.com/sroay">Chetan Sroay</a>.</p>
+    <p class="foot-links"><a href="https://github.com/sroay/debutly">Source on GitHub</a> <a href="https://github.com/sroay/debutly/blob/master/LICENSE">AGPL-3.0 licence</a> <a href="https://github.com/sroay/debutly/security">Report a security issue</a></p>
+  </footer>
+</body>
+</html>

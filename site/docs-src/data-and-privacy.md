@@ -17,7 +17,9 @@ The agents read pages as text, not pictures. For every step, the agents' model r
 
 The judge model receives your description of your customers, to cast the agents. When evaluators judge pages, it receives those pages' text. `npx debutly init` sends up to 4,000 characters of your app's home page to it, to suggest who your customers are.
 
-Screenshots never go to a model. They stay in the run's folder, your database or your S3 storage.
+When Claude Code or Codex plays the customers [on your plan](/docs/your-plan), the same text goes to that assistant instead, and through it to its maker under your plan's terms. Debutly itself then contacts no model provider. Your assistant may also open the report's screenshots when it goes through the findings.
+
+Otherwise, screenshots never go to a model. They stay in the run's folder, your database or your S3 storage.
 
 ## Keeping providers from storing it
 

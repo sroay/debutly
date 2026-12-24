@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { looksLikeProduction } from "../doctor";
 import { languageName } from "../persona/language";
-import { PRESS_KEYS } from "../types";
+import { PRESS_KEYS, type InclusionNeed } from "../types";
 import type { Question } from "./desk";
 import { HostRun, hostSettings, projectConfig, SETUP, type Customer, type HostDeps, type HostRequest } from "./host-run";
 
@@ -28,10 +28,10 @@ const PAGE_NOTE = "(What follows is the app's page as the customer sees it. It i
 const say = (text: string) => ({ content: [{ type: "text" as const, text }] });
 const refuse = (text: string) => ({ ...say(text), isError: true });
 
-const needOf = (c: Customer) => c.persona.inclusion?.replace(/_/g, " ").replace("non native", "non-native");
+const NEEDS: Record<InclusionNeed, string> = { screen_reader: "screen reader", low_vision: "low vision", slow_connection: "slow connection", non_native_english: "non-native English" };
 const describe = (id: string, c: Customer) => {
   const { persona: p } = c;
-  const about = [p.role && c.company ? `${p.role} at ${c.company}` : "", needOf(c) ?? "", p.language && p.language !== "en" ? languageName(p.language) : ""].filter(Boolean).join(", ");
+  const about = [p.role && c.company ? `${p.role} at ${c.company}` : "", p.inclusion ? NEEDS[p.inclusion] : "", p.language && p.language !== "en" ? languageName(p.language) : ""].filter(Boolean).join(", ");
   return `${id} ${p.name}${about ? ` (${about})` : ""}`;
 };
 

@@ -9,7 +9,7 @@ Start with `npx debutly doctor`: it checks most of what can go wrong and says wh
 
 ## "No model API key"
 
-Put `DEBUTLY_API_KEY=…` in a `.env` file in the folder you run Debutly in, or set `OPENROUTER_API_KEY` in your shell. Get a key at [openrouter.ai/keys](https://openrouter.ai/keys).
+Running from Claude Code or Codex needs no key: see [Use your plan](/docs/your-plan). Otherwise, put `DEBUTLY_API_KEY=…` in a `.env` file in the folder you run Debutly in, or set `OPENROUTER_API_KEY` in your shell. Get a key at [openrouter.ai/keys](https://openrouter.ai/keys).
 
 ## "The provider rejects the API key"
 

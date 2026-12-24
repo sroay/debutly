@@ -20,9 +20,41 @@ Website and docs: [debutly.dev](https://debutly.dev) ([quick start](https://debu
 - **Knows a test environment from a bug.** If your app has a sandbox that records what it blocked (emails, payments, outside APIs), Debutly reads it and files failures the test environment caused separately from real bugs.
 - **What buyers think.** Cheap "skeptical buyer" evaluators judge your landing and pricing pages, grounded in competitors' own pricing pages. They compare A/B variants and work at the idea stage, before anything is built.
 - **A dashboard.** Runs, findings across runs (new, recurring, gone), step-by-step replays with screenshots, and spend.
-- **Costs under control.** Every run prints an estimate before it starts, and `--max-cost` refuses runs that could cost more. A key with a spending limit is checked before a run starts, and if the provider runs out of credit part-way, every agent stops at its next step and the report says the run was cut short. Bring your own model key; a quick run costs cents.
+- **Costs under control.** Every run prints an estimate before it starts, and `--max-cost` refuses runs that could cost more. A key with a spending limit is checked before a run starts, and if the provider runs out of credit part-way, every agent stops at its next step and the report says the run was cut short. With your own model key, a quick run costs cents.
 
-## Quick start
+## Two ways to run it
+
+| | On your Claude or ChatGPT plan | With a model key |
+|---|---|---|
+| **Who plays the customers** | Claude Code or Codex, signed in as you already are | Any model you choose: OpenRouter, Anthropic, or an OpenAI-compatible API |
+| **What it costs** | Nothing extra; it counts towards your plan's usage | Usually a few cents a run, paid to your provider |
+| **Good for** | Trying it out, and checking a change while you work | Unattended runs: GitHub Actions, schedules, bigger crews |
+| **Limits** | Up to 10 customers a run, while your assistant is open | None but the ones you set |
+
+Either way it runs on your machine. Debutly has no server, and never sees your key or your sign-in.
+
+## Quick start: on your plan
+
+Needs Node.js 20.12 or later, and a test copy of your app running.
+
+**Claude Code.** Add the plugin once:
+
+```
+/plugin marketplace add sroay/debutly
+/plugin install debutly@debutly
+```
+
+Then ask, in your app's folder: *"Rehearse sign-up on http://localhost:3000 with Debutly."*
+
+**Codex.** Add the tools once, then ask the same:
+
+```bash
+codex mcp add debutly -- npx -y debutly@latest mcp
+```
+
+Claude Code gives each customer to its own small agent, which can do nothing but use the app. The Codex set-up follows Codex's documentation and hasn't been tried in Codex itself yet: please [say how it goes](https://github.com/sroay/debutly/issues). [Use your plan](https://debutly.dev/docs/your-plan) has the details.
+
+## Quick start: with a model key
 
 Needs Node.js 20.12 or later. In your app's folder:
 

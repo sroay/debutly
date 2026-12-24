@@ -5,7 +5,7 @@ description: Which models Debutly uses, what a run costs, and how spending is ke
 
 # Models and costs
 
-You bring your own model key and pay your provider directly. Debutly never sees your bill.
+You bring your own model key and pay your provider directly. Debutly never sees your bill. Or run it [on your Claude or ChatGPT plan](/docs/your-plan), with no key: then this page doesn't apply, and a run counts towards your plan's usage.
 
 ## What a run costs
 
