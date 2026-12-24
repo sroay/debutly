@@ -1,14 +1,17 @@
 import type { Page, Request } from "playwright";
 import type { ArtifactStore } from "../artifacts/store";
 import { execute } from "../browser/execute";
-import { observe } from "../browser/observe";
+import { observe, TEXT_CHARS } from "../browser/observe";
 import { ReflowMeter } from "../browser/reflow";
+import { isLiveSiteOf } from "../browser/live-site";
 import { settle, type SettleOptions } from "../browser/settle";
 import { SignalCollector } from "../browser/signals";
 import type { EmailMessage, Inbox } from "../inbox/types";
 import { Meter, type ModelPrice } from "../llm/meter";
 import { RunCancelledError, type LlmClient, type LlmMessage } from "../llm/types";
-import type { ActionResult, Persona, Session, Step } from "../types";
+import type { ActionResult, Observation, Persona, Session, Step } from "../types";
+import { seesPages } from "./tester";
+import { Coverage } from "./coverage";
 import { describeAction } from "./describe";
 import { describeEffect } from "./effect";
 import { nothingToPressYet, untriedWaysOn } from "./give-up";
@@ -29,6 +32,10 @@ const SLOW_LOAD_MS = 10_000;
 const WEIGH_MS = 2_000;
 /** How often a first page still loading checks whether the run was stopped. */
 const STOP_CHECK_MS = 1_000;
+/** Testers compare words and numbers, so they read more of a long page. */
+const TESTER_TEXT_CHARS = 5_000;
+/** A tester that stops with this many steps left, and things it never tried, is asked once to go on. */
+const EARLY_FINISH_STEPS = 5;
 /** How long a step's screenshot may take before the step goes without one. */
 const SCREENSHOT_MS = 15_000;
 
@@ -192,6 +199,29 @@ async function stoppedBefore(work: Promise<void>, shouldStop: RunSessionOptions[
   }
 }
 
+/** name+2@… is the agent's own when its address is name@…: a tester's second account. */
+export function ownAddress(own: string, asked: string | undefined): string | undefined {
+  if (!asked || asked.trim().toLowerCase() === own.toLowerCase()) return own;
+  const [name, host] = own.toLowerCase().split("@");
+  const [askedName, askedHost] = asked.trim().toLowerCase().split("@");
+  return askedHost === host && askedName.startsWith(`${name}+`) ? asked.trim() : undefined;
+}
+
+/**
+ * When the last step led out of the test copy to the product's live site, brings the agent back to
+ * the page it was on, before it can sign up or pay there, and records the link.
+ */
+async function backFromLiveSite(o: RunSessionOptions, from: Observation, titles: Set<string>, signals: SignalCollector): Promise<void> {
+  const href = o.page.url();
+  const home = new URL(o.origin).origin;
+  if (!URL.canParse(href) || new URL(href).origin === home || !URL.canParse(from.url) || new URL(from.url).origin !== home) return;
+  if (!isLiveSiteOf(href, await o.page.title().catch(() => ""), titles)) return;
+  // What the live site's own page set off says nothing about the copy.
+  signals.drain();
+  signals.note({ kind: "live_link", url: from.url, href });
+  await o.page.goto(from.url, { waitUntil: "domcontentloaded" }).catch(() => {});
+}
+
 export async function runSession(o: RunSessionOptions): Promise<Session> {
   const signals = new SignalCollector(o.page);
   const system = buildSystemPrompt(o.persona, o.goal, o.inbox ? o.identity : undefined, o.brief);
@@ -215,6 +245,7 @@ export async function runSession(o: RunSessionOptions): Promise<Session> {
   // The first page of a slow app can take over a minute; a stopped run doesn't wait for it.
   const loading = openFirstPage(o.page, o.origin, signals, o.persona.inclusion === "slow_connection", o.firstLoad);
   if (await stoppedBefore(loading, o.shouldStop)) return end("cancelled", "run cancelled");
+  signals.timePages(o.persona.inclusion === "slow_connection");
 
   // A failure part-way (the provider out of credits, the browser gone) still ends the session
   // with the steps it took: they hold findings, and they were paid for.
@@ -238,11 +269,27 @@ interface SessionState {
   reflow?: ReflowMeter;
 }
 
+/** Far enough down a page to judge it; the whole of a long one would be shrunk past reading. */
+const PICTURE_HEIGHT = 1_600;
+
+/** The page as someone sees it who scrolls down a little. Without one, the tester goes by the text. */
+async function pictureOf(page: Page): Promise<Buffer | undefined> {
+  try {
+    const { width, height } = await page.evaluate("({ width: innerWidth, height: Math.max(innerHeight, document.documentElement.scrollHeight) })") as { width: number; height: number };
+    return await page.screenshot({ type: "jpeg", quality: 60, scale: "css", fullPage: true, clip: { x: 0, y: 0, width, height: Math.min(height, PICTURE_HEIGHT) }, timeout: SCREENSHOT_MS });
+  } catch {
+    return undefined;
+  }
+}
+
 async function takeSteps(o: RunSessionOptions, { signals, system, steps, history, emailedLinks, meter, startedAt, end, reflow }: SessionState): Promise<Session> {
   // The screen-reader agent hears what the browser tells assistive technology and works by keyboard.
   const screenReader = o.persona.inclusion === "screen_reader";
   let noActionWaits = 0;
   const askedBeforeGivingUp = new Set<string>();
+  const coverage = o.persona.tester ? new Coverage() : undefined;
+  let askedToGoOn = false;
+  const titles = new Set<string>();
   const opened = watchNewTabs(o.page);
   const mayOpen = (url: string) => new URL(url).origin === new URL(o.origin).origin || emailedLinks.has(url);
   for (let index = 0; index < o.maxSteps; index++) {
@@ -261,20 +308,25 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
     if (newTab && prev) prev.newTab = newTab;
     if (newTab?.followed) await settle(o.page, o.settle);
     await reflow?.measure(o.page);
-    const observation = await observe(o.page);
+    const observation = await observe(o.page, coverage ? TESTER_TEXT_CHARS : TEXT_CHARS);
+    if (URL.canParse(observation.url) && new URL(observation.url).origin === new URL(o.origin).origin) {
+      titles.add(observation.title);
+      coverage?.see(observation);
+    }
     // Now that we can see the page after the previous action, tell the agent what it did.
     if (prev) {
       const effect = describeEffect(prev.action, prev.observation, observation, prev.signals, prev, { screenReader });
       if (effect) history[history.length - 1] += ` → ${effect}`;
     }
-    const messages: LlmMessage[] = [{ role: "user", content: buildStepMessage(observation, history, { screenReader }) }];
+    const picture = o.persona.tester && o.persona.tester !== "sweep" && seesPages(o.persona.tester) ? await pictureOf(o.page) : undefined;
+    const messages: LlmMessage[] = [{ role: "user", content: buildStepMessage(observation, history, { screenReader }, coverage?.note(observation, index, o.maxSteps)) }];
     let reply: ReturnType<typeof parseAgentReply> | undefined;
     let raw = "";
     let problem = "";
     let noAction: NoActionError | undefined;
     // Real models occasionally send prose, an empty reply or malformed JSON; say what was wrong and ask again.
     for (let attempt = 0; attempt < MAX_REPLY_ATTEMPTS && !reply; attempt++) {
-      raw = await o.llm.complete({ system, messages: [...messages], maxTokens: 4096, onUsage: meter.add });
+      raw = await o.llm.complete({ system, messages: [...messages], ...(picture ? { picture } : {}), maxTokens: 4096, onUsage: meter.add });
       try {
         reply = parseAgentReply(raw);
       } catch (err) {
@@ -304,20 +356,29 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
       const again = await o.llm.complete({
         system,
         messages: [...messages, { role: "assistant", content: raw }, { role: "user", content: question }],
+        ...(picture ? { picture } : {}),
         maxTokens: 4096,
         onUsage: meter.add,
       });
       try {
         const answer = parseAgentReply(again);
         raw = again;
-        return answer;
+        // What it said was wrong still stands when only the action is asked for again.
+        return reply?.problem && !answer.problem ? { ...answer, problem: reply.problem } : answer;
       } catch {
         return undefined;
       }
     };
     // Giving up with a way on in plain sight that it never pressed here, or on a page with nothing
     // to press yet: asked once per page. Still giving up, it gives up.
-    if (reply.action.type === "done" && !reply.action.success && !askedBeforeGivingUp.has(observation.url)) {
+    if (coverage && reply.action.type === "done" && !askedToGoOn && o.maxSteps - index > EARLY_FINISH_STEPS) {
+      const left = [...coverage.unopened().slice(0, 5), ...coverage.untried(observation).slice(0, 5).map((e) => controlLabel(e))];
+      if (left.length) {
+        askedToGoOn = true;
+        reply = (await askAgain(`You have ${o.maxSteps - index - 1} steps left, and haven't tried ${left.join(", ")}. Go on testing if any of it, or anything else in your area, is worth it; otherwise finish. Reply again with one JSON object.`)) ?? reply;
+      }
+    }
+    if (!coverage && reply.action.type === "done" && !reply.action.success && !askedBeforeGivingUp.has(observation.url)) {
       const wayOn = untriedWaysOn(observation, steps, screenReader);
       const ask = wayOn.length
         ? `Before you give up: on this page you haven't tried ${wayOn.map((n) => `"${n}"`).join(", ")}. Someone who wanted to get on would try that first.`
@@ -339,12 +400,16 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
 
     let result: ActionResult;
     let historyLine = describeAction(reply.action, observation);
+    signals.mark();
+    coverage?.act(observation, reply.action);
     if (reply.action.type === "check_email") {
       if (!o.inbox || !o.identity) {
         result = { error: "this agent has no inbox" };
+      } else if (!ownAddress(o.identity.email, reply.action.to)) {
+        result = { error: `${reply.action.to} is not one of your addresses` };
       } else {
         try {
-          const mail = await o.inbox.latest(o.identity.email);
+          const mail = await o.inbox.latest(ownAddress(o.identity.email, reply.action.to)!);
           for (const m of mail) for (const link of m.links) emailedLinks.add(link);
           const numbered = [...emailedLinks];
           historyLine = describeInbox(mail, (link) => numbered.indexOf(link) + 1);
@@ -360,7 +425,9 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
         result = { error: `there is no ${reply.action.path.trim()}: check your email to see the links` };
       } else {
         const action = link ? { type: "goto" as const, path: link } : reply.action;
-        result = await execute(o.page, action, observation, o.origin, (href) => emailedLinks.has(href), { keyboard: screenReader });
+        result = await execute(o.page, action, observation, o.origin, (href) => emailedLinks.has(href), { keyboard: screenReader, requests: () => signals.requests });
+        await signals.answers(o.shouldStop);
+        await backFromLiveSite(o, observation, titles, signals);
       }
     }
 
@@ -392,10 +459,12 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
       screenshotPath,
       ...result,
       ...(guessedUrl ? { guessedUrl } : {}),
+      ...(reply.problem ? { problem: reply.problem } : {}),
+      ...(signals.load ? { load: signals.load } : {}),
     };
     steps.push(step);
     await o.onStep?.(step);
-    history.push(historyLine);
+    history.push(reply.problem ? `${historyLine} (you reported: "${reply.problem.what.replace(/\s+/g, " ").slice(0, 120)}")` : historyLine);
 
     if (reply.action.type === "done") {
       return end(reply.action.success ? "success" : "gave_up", reply.action.note);

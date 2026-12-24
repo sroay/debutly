@@ -1,28 +1,51 @@
 import { z } from "zod";
-import { PRESS_KEYS, type Action } from "../types";
+import { PRESS_KEYS, type Action, type Problem } from "../types";
 
 const ActionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("click"), id: z.number().int() }),
+  z.object({ type: z.literal("click"), id: z.number().int(), twice: z.boolean().optional().catch(undefined) }),
   z.object({ type: z.literal("fill"), id: z.number().int(), text: z.string() }),
   z.object({ type: z.literal("upload"), id: z.number().int(), file: z.enum(["photo", "document"]).optional() }),
   z.object({ type: z.literal("goto"), path: z.string() }),
-  z.object({ type: z.literal("check_email") }),
+  z.object({ type: z.literal("check_email"), to: z.string().optional().catch(undefined) }),
   z.object({ type: z.literal("press"), key: z.enum(PRESS_KEYS) }),
+  z.object({ type: z.literal("back") }),
+  z.object({ type: z.literal("reload") }),
+  z.object({ type: z.literal("screen"), size: z.enum(["phone", "desktop"]) }),
   z.object({ type: z.literal("wait") }),
-  z.object({ type: z.literal("done"), success: z.boolean(), note: z.string() }),
+  z.object({ type: z.literal("done"), success: z.boolean(), note: z.string(), ease: z.number().min(1).max(5).optional().catch(undefined) }),
 ]);
 
-// Real models sometimes drop the reasoning; the action is what matters.
-const ReplySchema = z.object({ reasoning: z.string().default(""), action: ActionSchema });
+// Extra to the action, so one that can't be read is left out rather than asked for again.
+const ProblemSchema = z
+  .union([
+    z.string().trim().min(1).transform((what): Problem => ({ what })),
+    z.object({
+      what: z.string().trim().min(1),
+      expected: z.string().trim().min(1).optional().catch(undefined),
+      severity: z.enum(["blocker", "major", "minor"]).optional().catch(undefined),
+    }),
+  ])
+  .optional()
+  .catch(undefined);
 
-export function parseAgentReply(raw: string): { reasoning: string; action: Action } {
+// Real models sometimes drop the reasoning; the action is what matters.
+const ReplySchema = z.object({ reasoning: z.string().default(""), action: ActionSchema, problem: ProblemSchema });
+
+export interface AgentReply {
+  reasoning: string;
+  action: Action;
+  problem?: Problem;
+}
+
+export function parseAgentReply(raw: string): AgentReply {
   const start = raw.indexOf("{");
   const end = raw.lastIndexOf("}");
   if (start === -1 || end <= start) throw new Error("no JSON object in agent reply");
   const reply = actionAsObject(parseQuotedAction(raw.slice(start, end + 1)));
   const parsed = ReplySchema.safeParse(reply);
   if (!parsed.success) throw new Error(problemWith(reply, parsed.error));
-  return parsed.data;
+  const { problem, ...rest } = parsed.data;
+  return problem ? { ...rest, problem } : rest;
 }
 
 /** A reply with reasoning and no action. It carries the reasoning, so the agent can be left to wait. */
@@ -107,8 +130,8 @@ function readParts(text: string): { reasoning: string; action: unknown } | undef
   }
 }
 
-const ACTION_TYPES = new Set(["click", "fill", "upload", "goto", "check_email", "press", "wait", "done"]);
-const ACTION_FIELDS = ["id", "text", "file", "path", "key", "success", "note"] as const;
+const ACTION_TYPES = new Set(["click", "fill", "upload", "goto", "check_email", "press", "back", "reload", "screen", "wait", "done"]);
+const ACTION_FIELDS = ["id", "text", "file", "path", "key", "size", "twice", "to", "success", "note", "ease"] as const;
 
 // Escaped, the same mistake parses, with the action as a string holding its JSON. Or the action is
 // flattened into the reply, {"reasoning":"…","action":"click","id":40}: its type as a string, its
@@ -122,6 +145,6 @@ function actionAsObject(reply: unknown): unknown {
     if (!ACTION_TYPES.has(r.action)) return reply; // the schema says what is wrong with it
     const action: Record<string, unknown> = { type: r.action };
     for (const field of ACTION_FIELDS) if (field in r) action[field] = r[field];
-    return { reasoning: r.reasoning, action };
+    return { reasoning: r.reasoning, action, problem: r.problem };
   }
 }

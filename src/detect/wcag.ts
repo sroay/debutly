@@ -12,6 +12,7 @@ export interface Criterion {
 const understanding = (slug: string) => `https://www.w3.org/WAI/WCAG22/Understanding/${slug}`;
 
 export const CRITERIA: Record<string, Criterion> = {
+  "1.1.1": { id: "1.1.1", name: "Non-text Content", level: "A", url: understanding("non-text-content") },
   "1.3.1": { id: "1.3.1", name: "Info and Relationships", level: "A", url: understanding("info-and-relationships") },
   "1.4.4": { id: "1.4.4", name: "Resize Text", level: "AA", url: understanding("resize-text") },
   "1.4.10": { id: "1.4.10", name: "Reflow", level: "AA", url: understanding("reflow") },

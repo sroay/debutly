@@ -1,7 +1,7 @@
 {
   "name": "debutly",
   "version": "0.5.0",
-  "description": "Sends made-up customers through a test copy of your web app in a real browser, played by your own Claude, and reports what breaks. No API key needed.",
+  "description": "Tests your web app in a real browser two ways, played by your own Claude: testers who look for what is broken, and made-up customers who show how it feels to use. No API key needed.",
   "author": { "name": "Chetan Sroay", "url": "https://github.com/sroay" },
   "homepage": "https://debutly.dev",
   "repository": "https://github.com/sroay/debutly",

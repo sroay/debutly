@@ -49,7 +49,7 @@ describe("a run played by a coding assistant", () => {
     expect(started.text).toContain("Freelance designers");
 
     const ready = await call("answer_question", { question: 1, answer: JSON.stringify([person("Ana"), person("Ben")]) });
-    expect(ready.text).toMatch(/p1 Ana: READY/);
+    expect(ready.text).toMatch(/p1 Ana \(phone\): READY/);
     expect(ready.text).toMatch(/p2 Ben: READY/);
 
     // The first look brings who the customer is; the next turns bring only the page.
@@ -63,7 +63,7 @@ describe("a run played by a coding assistant", () => {
     const ended = await call("take_turn", { customer: "p1", turn: 2, reasoning: "Enough.", action: { type: "done", success: true, note: "Signed up." } });
     expect(ended.text).toMatch(/Ana \(p1\) is finished: success after 2 steps. "Signed up."/);
 
-    expect((await call("run_status")).text).toMatch(/p1 Ana: finished \(success\)[\s\S]*p2 Ben: READY/);
+    expect((await call("run_status")).text).toMatch(/p1 Ana \(phone\): finished \(success\)[\s\S]*p2 Ben: READY/);
     await call("take_turn", { customer: "p2" });
     await call("take_turn", { customer: "p2", turn: 1, reasoning: "No.", action: { type: "done", success: false, note: "Too confusing." } });
     // It asks how far the one who gave up got, as a run with a key asks its judge.
@@ -123,9 +123,9 @@ describe("a run played by a coding assistant", () => {
     const call = await connect({ waitMs: 300 });
     await call("start_run", start());
     const ready = await call("answer_question", { question: 1, answer: JSON.stringify([person("Ana"), person("Ben")]) });
-    for (let i = 0; i < 40 && !/p1 Ana: READY[\s\S]*p2 Ben: READY/.test(ready.text); i++) ready.text = (await call("run_status")).text;
+    for (let i = 0; i < 40 && !/p1 Ana \(phone\): READY[\s\S]*p2 Ben: READY/.test(ready.text); i++) ready.text = (await call("run_status")).text;
     await call("take_turn", { customer: "p1" });
-    expect((await call("run_status")).text).toMatch(/p1 Ana: being played[\s\S]*p2 Ben: READY/);
+    expect((await call("run_status")).text).toMatch(/p1 Ana \(phone\): being played[\s\S]*p2 Ben: READY/);
   }, 60_000);
 
   it("keeps the report out of the project's git", async () => {
@@ -140,7 +140,7 @@ describe("a run played by a coding assistant", () => {
     await call("start_run", { ...start(), customers: 1 });
     const back = await call("answer_question", { question: 1, answer: '[{"name":"Ana"}]' });
     expect(back.text).toMatch(/Question 2\.[\s\S]*Your last reply was not valid: 0\.background/);
-    expect((await call("answer_question", { question: 2, answer: JSON.stringify([person("Ana")]) })).text).toMatch(/p1 Ana: READY/);
+    expect((await call("answer_question", { question: 2, answer: JSON.stringify([person("Ana")]) })).text).toMatch(/p1 Ana \(phone\): READY/);
   }, 60_000);
 
   it("stops when told to, with a report on what was done", async () => {
@@ -208,7 +208,7 @@ describe("start_run", () => {
     await writeFile(join(folder, "one.json"), people(1));
     await writeFile(join(folder, "many.json"), people(30));
     const call = await connect();
-    expect(await call("start_run", { ...start(), people: "many.json" })).toMatchObject({ isError: true, text: expect.stringContaining("30 people") });
+    expect(await call("start_run", { ...start(), people: "many.json" })).toMatchObject({ isError: true, text: expect.stringContaining("30 customers") });
     const started = await call("start_run", { ...start(), people: "one.json" });
     expect(started.text).toContain("the 1 people of an earlier run");
     expect(started.text).toMatch(/p1 Guest 1: READY/);

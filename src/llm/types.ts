@@ -13,6 +13,8 @@ export interface LlmUsage {
 export interface LlmRequest {
   system: string;
   messages: LlmMessage[];
+  /** A JPEG of the page the first message describes, for a model that can look at it. */
+  picture?: Buffer;
   maxTokens?: number;
   /** Called with this request's token counts, so each session can meter its own spend. */
   onUsage?: (usage: LlmUsage) => void;

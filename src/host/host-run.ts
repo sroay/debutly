@@ -6,12 +6,14 @@ import { resolveRunSize } from "../cost/tiers";
 import { LOCAL_HOST } from "../doctor";
 import { MailpitInbox } from "../inbox/mailpit";
 import { generateUnits } from "../persona/generate";
-import { withInclusion } from "../persona/inclusion";
+import { testerUnits } from "../agent/tester";
+import { crewFor } from "../crew/crew";
+import { withDevices, withInclusion } from "../persona/inclusion";
 import { parseLanguages, withLanguages } from "../persona/language";
 import { runSimulation, type SimulationResult } from "../run";
 import { HttpSandboxOutbox } from "../sandbox/outbox";
 import { RunCancelledError } from "../llm/types";
-import type { CustomerUnit, Persona, Session } from "../types";
+import type { CustomerUnit, Persona, RunAs, Session, Tester } from "../types";
 import { Desk } from "./desk";
 
 /** The name the run's own questions (who the customers are, how far one got) wait under. */
@@ -20,13 +22,19 @@ export const SETUP = "setup";
 /** Each customer is an agent the assistant has to play, turn by turn, so a run is kept small. */
 export const MAX_CUSTOMERS = 10;
 const MAX_EMPLOYEES = 4;
+const STEPS = 30;
 
 /** What a run may be told; anything left out comes from debutly.json in the project folder. */
 export interface HostRequest {
+  /** Customers, testers or both. */
+  as?: RunAs;
+  /** How many testers, or what each one looks at. */
+  testers?: number | string[];
   url?: string;
   goal?: string;
   icp?: string;
-  customers?: number;
+  /** How many, or who each one is. */
+  customers?: number | string[];
   unit?: "individual" | "business";
   employees?: number;
   maxSteps?: number;
@@ -38,6 +46,12 @@ export interface HostRequest {
 }
 
 export interface HostSettings {
+  as: RunAs;
+  testers: Tester[];
+  /** Who each customer is, when they were described. */
+  profiles: string[];
+  /** Steps each tester may take, when that was asked for. */
+  testerSteps?: number;
   url: string;
   goal: string;
   icp: string;
@@ -74,35 +88,52 @@ function outboxAddress(address: string | undefined, appUrl: string): string | un
 /** The run's settings, or an error in words that say what to give. */
 export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: string, now = new Date()): HostSettings {
   configArgs(config); // refuses a setting it doesn't know, as `debutly run` does
-  const missing = (["url", "goal", "icp"] as const).filter((k) => !text(asked[k]) && !text(config[k]));
+  const crew = crewFor({
+    as: asked.as ?? text(config.as),
+    customers: asked.customers ?? config.customers ?? config.agents,
+    testers: asked.testers ?? config.testers,
+    goal: text(asked.goal) ?? text(config.goal),
+    icp: text(asked.icp) ?? text(config.icp),
+    sized: !!text(config.tier) || (asked.unit ?? config.unit) === "business",
+  });
+  const { as, profiles } = crew;
+  const missing = (as === "tester" ? (["url"] as const) : profiles.length ? (["url", "goal"] as const) : (["url", "goal", "icp"] as const)).filter((k) => !text(asked[k]) && !text(config[k]));
   if (missing.length) {
-    const what = { url: "url (where the test copy of the app runs)", goal: "goal (what the customers try to do)", icp: "icp (who the customers are)" };
+    const what = { url: "url (where the test copy of the app runs)", goal: "goal (what the customers try to do)", icp: "icp (who the customers are, or a list of customers that describes each one)" };
     throw new Error(`A run needs ${missing.map((k) => what[k]).join(", ")}: pass it, or put it in debutly.json.`);
   }
   const url = text(asked.url) ?? text(config.url)!;
   if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) throw new Error(`"${url}" is not a web address. Give the test copy's address, for example http://localhost:3000.`);
   const unit = asked.unit ?? config.unit ?? "individual";
   if (unit !== "individual" && unit !== "business") throw new Error(`unit should be individual or business (got "${unit}").`);
-  const wanted = asked.customers ?? config.agents;
   const staff = asked.employees ?? config.employees;
   const size = resolveRunSize({
     tier: text(config.tier),
-    units: wanted === undefined ? undefined : count(wanted, "customers", 1),
+    units: crew.customers,
     employees: staff === undefined ? undefined : count(staff, "employees", 0),
   });
   const employees = unit === "business" ? Math.min(size.employees, MAX_EMPLOYEES) : 0;
+  const most = Math.floor(MAX_CUSTOMERS / (1 + employees));
+  // A number is brought down to what one assistant can play; a described customer isn't dropped unsaid.
+  if (profiles.length > most) throw new Error(`${profiles.length} customers are described; a run played by you takes at most ${most}${employees ? ` businesses of ${1 + employees} people` : ""}.`);
   const people = text(asked.people);
+  const steps = asked.maxSteps ?? config.maxSteps;
   return {
+    as,
+    testers: crew.testers,
+    profiles,
+    testerSteps: steps === undefined ? undefined : count(steps, "maxSteps", 1),
     url,
-    goal: text(asked.goal) ?? text(config.goal)!,
-    icp: text(asked.icp) ?? text(config.icp)!,
+    // The goal in debutly.json is the customers'; testers alone only take one they were given.
+    goal: text(asked.goal) ?? (as === "tester" ? "" : text(config.goal)!),
+    icp: text(asked.icp) ?? text(config.icp) ?? "",
     unit,
-    units: Math.max(1, Math.min(size.units, Math.floor(MAX_CUSTOMERS / (1 + employees)))),
+    units: Math.max(1, Math.min(size.units, most)),
     employees,
-    maxSteps: count(asked.maxSteps ?? config.maxSteps ?? 30, "maxSteps", 1),
+    maxSteps: count(steps ?? STEPS, "maxSteps", 1),
     inclusion: asked.inclusion ?? !(config.inclusion === "off" || config.inclusion === false),
     languages: parseLanguages(asked.languages ?? text(config.languages)),
-    concurrency: count(config.concurrency ?? 3, "concurrency", 1),
+    concurrency: count(config.concurrency ?? (as === "customer" ? 3 : 4), "concurrency", 1),
     mailpit: text(asked.mailpit) ?? text(config.mailpit),
     emailDomain: text(config.emailDomain) ?? "agents.test",
     sandboxOutbox: outboxAddress(text(config.sandboxOutbox), url),
@@ -194,16 +225,21 @@ export class HostRun {
   private meet(units: CustomerUnit[]): void {
     for (const u of units) {
       const people = u.kind === "individual" ? [u.person] : [u.owner, ...u.employees];
-      for (const persona of people) this.customers.set(persona.id, { persona, turns: 0, ...(u.kind === "business" ? { company: u.business.name } : {}) });
+      for (const persona of people) if (persona.tester !== "sweep") this.customers.set(persona.id, { persona, turns: 0, ...(u.kind === "business" ? { company: u.business.name } : {}) });
     }
   }
 
   private async cast(): Promise<CustomerUnit[]> {
     const s = this.settings;
     if (this.people) return this.people;
-    const made = await generateUnits(this.desk.client(SETUP), s.icp, { kind: s.unit, count: s.units, employees: s.employees, languages: s.languages });
+    const testers = s.testers.length ? testerUnits(s.testers) : [];
+    return s.as === "tester" ? testers : [...(await this.customersFor(s)), ...testers];
+  }
+
+  private async customersFor(s: HostSettings): Promise<CustomerUnit[]> {
+    const made = await generateUnits(this.desk.client(SETUP), s.icp, { kind: s.unit, count: s.units, employees: s.employees, languages: s.languages, profiles: s.profiles });
     const dayOfYear = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 1)) / 86_400_000);
-    return withLanguages(s.inclusion ? withInclusion(made, dayOfYear) : made, s.languages);
+    return withLanguages(withDevices(s.inclusion ? withInclusion(made, dayOfYear) : made), s.languages);
   }
 
   private async run(deps: HostDeps): Promise<SimulationResult> {
@@ -233,6 +269,7 @@ export class HostRun {
       },
       judge: this.desk.client(SETUP),
       maxSteps: s.maxSteps,
+      testerSteps: s.testerSteps,
       concurrency: s.concurrency,
       outDir: s.outDir,
       inbox: s.mailpit ? new MailpitInbox(s.mailpit) : undefined,

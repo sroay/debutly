@@ -1,4 +1,5 @@
 import type { Browser, BrowserContext, Page } from "playwright";
+import { PHONE } from "../browser/execute";
 import { INCLUSION_NEEDS, type CustomerUnit, type InclusionNeed, type Persona } from "../types";
 
 const BRIEFS: Record<InclusionNeed, string> = {
@@ -27,15 +28,36 @@ export function withInclusion(units: CustomerUnit[], offset: number): CustomerUn
   );
 }
 
+/**
+ * Puts some of the customers on a phone, as about half of most sites' visitors are: whoever is on
+ * weak mobile data, and every second one without a need. A screen reader is used by keyboard here
+ * and low vision with a zoomed-in laptop, so those keep their screen.
+ */
+export function withDevices(units: CustomerUnit[]): CustomerUnit[] {
+  let next = 0;
+  const assign = (p: Persona): Persona => {
+    const phone = p.inclusion === "slow_connection" || (!p.inclusion && next++ % 2 === 0);
+    return phone ? { ...p, device: "phone" } : p;
+  };
+  return units.map((u) =>
+    u.kind === "individual" ? { ...u, person: assign(u.person) } : { ...u, owner: assign(u.owner), employees: u.employees.map(assign) },
+  );
+}
+
 // Chrome DevTools' "Slow 3G"-like: 400 ms round trips, 500 kbit/s each way.
 const SLOW_NETWORK = { offline: false, latency: 400, downloadThroughput: (500 * 1024) / 8, uploadThroughput: (500 * 1024) / 8 };
 const SLOW_NAVIGATION_MS = 90_000;
 
+/** An agent's cookies and local storage, as Playwright saves them. */
+export type BrowserState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+
 /** A fresh browser context and page for one agent, shaped by its inclusion need and first language. */
-export async function openAgentPage(browser: Browser, need?: InclusionNeed, language?: string): Promise<{ context: BrowserContext; page: Page }> {
+export async function openAgentPage(browser: Browser, need?: InclusionNeed, language?: string, device?: Persona["device"], storageState?: BrowserState): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     // 200% zoom on a 1280×800 laptop lays pages out like a 640×400 viewport.
     ...(need === "low_vision" ? { viewport: { width: 640, height: 400 } } : {}),
+    ...(device === "phone" ? { viewport: PHONE, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}),
+    ...(storageState ? { storageState } : {}),
     // Someone whose first language isn't English usually has their browser set to it, so the
     // site hears it in Accept-Language and navigator.language, as it would from them.
     ...(language && language !== "en" ? { locale: language } : {}),

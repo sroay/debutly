@@ -14,7 +14,7 @@ it("serves its tools as `debutly mcp`, without a model key", async () => {
   const client = new Client({ name: "test", version: "1" });
   try {
     await client.connect(transport);
-    expect(client.getInstructions()).toContain("You play the customers");
+    expect(client.getInstructions()).toContain("you play the people");
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(["answer_question", "run_status", "start_run", "stop_run", "take_turn"]);
     const res = await client.callTool({ name: "start_run", arguments: { url: "http://127.0.0.1:9", goal: "g", icp: "i" } });

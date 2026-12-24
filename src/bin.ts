@@ -56,7 +56,7 @@ async function run(): Promise<void> {
   }
   let argv: string[];
   try {
-    argv = [...(config ? configArgs(config) : []), ...args];
+    argv = [...(config ? configArgs(config, args) : []), ...args];
   } catch (err) {
     console.error(err instanceof Error ? err.message : err);
     process.exit(1);

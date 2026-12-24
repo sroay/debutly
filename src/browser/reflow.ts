@@ -48,6 +48,23 @@ const MEASURE_SCRIPT = `(() => {
   };
 })()`;
 
+/** The page's sideways overflow at a width, with the window put back afterwards; undefined if it couldn't be measured. */
+export async function overflowAt(page: Page, width: number, height?: number): Promise<Omit<ReflowCheck, "url" | "widthPx"> | undefined> {
+  const size = page.viewportSize();
+  if (!size) return undefined;
+  try {
+    await page.setViewportSize({ width, height: height ?? size.height });
+    await page.waitForTimeout(LAYOUT_MS);
+    return (await page.evaluate(MEASURE_SCRIPT)) as Omit<ReflowCheck, "url" | "widthPx">;
+  } catch {
+    // The page changed under the measurement: this one goes without it.
+    return undefined;
+  } finally {
+    await page.setViewportSize(size).catch(() => {});
+    await page.waitForTimeout(LAYOUT_MS);
+  }
+}
+
 export class ReflowMeter {
   private readonly seen = new Set<string>();
   readonly checks: ReflowCheck[] = [];
@@ -58,16 +75,7 @@ export class ReflowMeter {
     const size = page.viewportSize();
     if (!size || !/^https?:/.test(url) || this.seen.has(url) || this.seen.size >= MAX_PAGES) return;
     this.seen.add(url);
-    try {
-      await page.setViewportSize({ width: REFLOW_WIDTH, height: size.height });
-      await page.waitForTimeout(LAYOUT_MS);
-      const measured = (await page.evaluate(MEASURE_SCRIPT)) as Omit<ReflowCheck, "url" | "widthPx">;
-      this.checks.push({ url, widthPx: REFLOW_WIDTH, ...measured });
-    } catch {
-      // The page changed under the measurement: this one goes without it.
-    } finally {
-      await page.setViewportSize(size).catch(() => {});
-      await page.waitForTimeout(LAYOUT_MS);
-    }
+    const measured = await overflowAt(page, REFLOW_WIDTH);
+    if (measured) this.checks.push({ url, widthPx: REFLOW_WIDTH, ...measured });
   }
 }

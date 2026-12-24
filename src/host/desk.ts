@@ -10,6 +10,8 @@ export interface Question {
   turn: number;
   system: string;
   message: string;
+  /** A JPEG of the page. */
+  picture?: Buffer;
   /** Set on a question about the last reply ("your last reply was not valid…"): what was first asked. */
   about?: string;
 }
@@ -103,7 +105,7 @@ export class Desk {
         this.remove(question);
         reject(new Error(`nobody answered for ${Math.round(this.idleMs / 60_000)} minutes, so this customer stopped`));
       };
-      const question: Parked = { who, turn, system: req.system, message, about, resolve, reject, timer: setTimeout(expire, this.idleMs) };
+      const question: Parked = { who, turn, system: req.system, message, about, picture: about === undefined ? req.picture : undefined, resolve, reject, timer: setTimeout(expire, this.idleMs) };
       this.parked.set(who, [...(this.parked.get(who) ?? []), question]);
       this.notify();
     });

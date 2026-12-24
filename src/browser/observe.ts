@@ -73,7 +73,10 @@ export const OPEN_LAYER_SCRIPT = `(() => {
   return kind + (name ? ' ("' + name + '")' : '');
 })()`;
 
-export async function observe(page: Page): Promise<Observation> {
+/** How much of a page's text an agent reads. */
+export const TEXT_CHARS = 2000;
+
+export async function observe(page: Page, textChars = TEXT_CHARS): Promise<Observation> {
   const elements = (await page.evaluate(SCAN_SCRIPT)) as InteractiveElement[];
   const names = await accessibleNames(page);
   if (names) for (const el of elements) {
@@ -86,7 +89,7 @@ export async function observe(page: Page): Promise<Observation> {
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter(Boolean)
     .join("\n")
-    .slice(0, 2000);
+    .slice(0, textChars);
   const language = (await page.evaluate(LANGUAGE_SCRIPT)) as Pick<Observation, "lang" | "dir" | "arabicShare" | "zoomBlocked">;
   const openLayer = (await page.evaluate(OPEN_LAYER_SCRIPT)) as string;
   return { url: page.url(), title: await page.title(), elements, text, ...language, ...(openLayer ? { openLayer } : {}) };

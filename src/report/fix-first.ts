@@ -1,9 +1,12 @@
 import { describeProgress } from "../agent/progress";
 import { UNCOMPRESSED } from "../detect/findings";
 import type { Finding, Session } from "../types";
+import { customersOf } from "./two-ways";
 
 /** At most this many items, so the section reads in a couple of minutes. */
 const MAX_ITEMS = 5;
+/** With testers there is more to look at first. */
+const MAX_ITEMS_TESTED = 10;
 const MAX_QUOTE = 200;
 const RANK: Record<Finding["severity"], number> = { blocker: 0, major: 1, minor: 2 };
 
@@ -56,6 +59,22 @@ export function nextStep(f: Finding): string {
       return 'Make the hidden part unreachable while hidden: add inert to it (or tabindex="-1" to each control), or stop hiding it from screen readers.';
     case "zoom":
       return "Remove user-scalable=no and maximum-scale from the page's viewport meta tag.";
+    case "dead_control":
+      return "Connect it to what it should do, or show that it worked (a message, a changed label).";
+    case "live_link":
+      return "Make the link relative, or build it from the site's own address setting.";
+    case "broken_link":
+      return "Correct the link's address, or put the page back.";
+    case "broken_image":
+      return "Correct the image's address, or put the file back.";
+    case "missing_alt":
+      return 'Give each image an alt that says what it shows, or alt="" when it is only decoration.';
+    case "setting":
+      return "Change the setting where the app or its hosting sets it, and check the live site too.";
+    case "open_page":
+      return "Check on the server who is asking, for the page and for the data behind it.";
+    case "reported":
+      return "Follow the steps below once by hand, then look at the code behind that page.";
     case "api_error":
       return "Find what the server rejected: its error message names it. Make the page show that it failed, and why.";
   }
@@ -102,7 +121,8 @@ function stoppedItem(s: Session, needs: string, environment: boolean): string {
  * blocker and major findings, those that stopped an agent first, each with what to do.
  */
 export function renderFixFirst(sessions: Session[], findings: Finding[], needLabel: (s: Session) => string): string[] {
-  const stopped = sessions.filter((s) => STOPPED[s.outcome]);
+  const customers = customersOf(sessions);
+  const stopped = customers.filter((s) => STOPPED[s.outcome]);
   const failed = new Set(stopped.map((s) => s.agentId));
   const caused = findings.filter((f) => f.sandboxCause);
   const serious = findings
@@ -111,19 +131,19 @@ export function renderFixFirst(sessions: Session[], findings: Finding[], needLab
     // Most severe first; within that, one an agent didn't get past.
     .sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity] || Number(b.stoppedSome) - Number(a.stoppedSome) || a.order - b.order)
     .map(({ f }) => f);
-  const reached = sessions.filter((s) => s.outcome === "success").length;
-  const stops = stopped.slice(0, MAX_ITEMS).map((s) => stoppedItem(s, needLabel(s), caused.some((f) => f.hitBy.includes(s.agentId))));
-  const fixes = serious.slice(0, MAX_ITEMS - stops.length).map((f) => `**${f.title}** (${f.severity}). ${nextStep(f)}`);
+  const reached = customers.filter((s) => s.outcome === "success").length;
+  const max = customers.length === sessions.length ? MAX_ITEMS : MAX_ITEMS_TESTED;
+  const stops = stopped.slice(0, max).map((s) => stoppedItem(s, needLabel(s), caused.some((f) => f.hitBy.includes(s.agentId))));
+  const fixes = serious.slice(0, max - stops.length).map((f) => `**${f.title}** (${f.severity}). ${nextStep(f)}`);
   const shown = [...stops, ...fixes];
   const rest = findings.filter((f) => !f.sandboxCause).length - fixes.length;
   return [
     `## Fix these first`,
     "",
-    `${reached} of ${sessions.length} agents reached the goal.`,
-    "",
+    ...(customers.length ? [`${reached} of ${customers.length} ${customers.length === sessions.length ? "agents" : "customers"} reached the goal.`, ""] : []),
     ...(shown.length
       ? shown.map((item, i) => `${i + 1}. ${item}`)
-      : ["Nothing stopped an agent, and nothing serious was found."]),
+      : [customers.length ? "Nothing stopped an agent, and nothing serious was found." : "Nothing serious was found."]),
     ...(rest > 0 ? ["", `${rest === 1 ? "One" : rest}${fixes.length ? " more" : ""} ${rest === 1 ? "finding is" : "findings are"} below.`] : []),
     "",
   ];

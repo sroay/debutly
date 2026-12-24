@@ -15,7 +15,8 @@ import { creditCheck, keyCreditsLeft } from "./llm/credits";
 import { createLlms } from "./llm/factory";
 import { OUT_OF_CREDITS } from "./llm/types";
 import { generateUnits } from "./persona/generate";
-import { withInclusion } from "./persona/inclusion";
+import { stepsFor, testerUnits } from "./agent/tester";
+import { withDevices, withInclusion } from "./persona/inclusion";
 import { languageName, parseLanguages, withLanguages } from "./persona/language";
 import { peopleCount, readPeople } from "./persona/people";
 import { exhibitsFromSessions } from "./perception/exhibits";
@@ -27,6 +28,7 @@ import { HttpSandboxOutbox } from "./sandbox/outbox";
 import { runSimulation } from "./run";
 import { openDb } from "./store/db";
 import { PgRunStore } from "./store/pg-run-store";
+import { crewFor, type Crew } from "./crew/crew";
 import type { CustomerUnit, Persona } from "./types";
 import { runOrigin } from "./util/run-origin";
 
@@ -35,13 +37,18 @@ const MAX_EMPLOYEES = 4;
 const { values } = parseArgs({
   options: {
     url: { type: "string" },
+    // customer: people who try to reach the goal. tester: software testers and the page check. both.
+    as: { type: "string" },
+    // A number, or the flag once for each one, saying who they are or what they look at.
+    customers: { type: "string", multiple: true },
+    testers: { type: "string", multiple: true },
     goal: { type: "string" },
     icp: { type: "string" },
     // Customer units: "individual" (B2C, one person each) or "business" (owner + employees).
     unit: { type: "string", default: "individual" },
     // Run size: quick (3 units, owners only), standard (10, 2 employees each) or deep (30, 3 each).
-    tier: { type: "string", default: "quick" },
-    // How many units (individuals or business crews); overrides the tier.
+    tier: { type: "string" },
+    // The older name for --customers, as a number.
     agents: { type: "string" },
     // Employees per business crew (0 = owner only); overrides the tier.
     employees: { type: "string" },
@@ -50,7 +57,8 @@ const { values } = parseArgs({
     // Screen-reader, low-vision, slow-connection and non-native-English agents, rotating nightly.
     inclusion: { type: "string", default: "on" },
     // GLM-5.3 Flash, the default agent model, takes about 40% more steps than Gemini.
-    "max-steps": { type: "string", default: "30" },
+    // Testers take 45 to 100, by the ground they cover, unless this is given.
+    "max-steps": { type: "string" },
     concurrency: { type: "string", default: "3" },
     out: { type: "string" },
     // Local mail catcher (e.g. Mailpit from `supabase start`) that gives agents real inboxes.
@@ -84,9 +92,17 @@ const { values } = parseArgs({
 });
 
 const unitKind = values.unit;
-if (!values.url || !values.goal || !values.icp || (unitKind !== "individual" && unitKind !== "business")) {
+let crew: Crew;
+try {
+  crew = crewFor({ as: values.as, customers: values.customers ?? values.agents, testers: values.testers, goal: values.goal, icp: values.icp, sized: !!values.tier || values.unit === "business" });
+} catch (err) {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+}
+const wantCustomers = crew.as !== "tester";
+if (!values.url || (wantCustomers && (!values.goal || (!values.icp && !crew.profiles.length))) || (unitKind !== "individual" && unitKind !== "business")) {
   console.error(
-    'Usage: npx debutly (settings in debutly.json; npx debutly init writes one) or npx debutly --url <url> --goal "<goal>" --icp "<ideal customer profile>" [--unit individual|business] [--tier quick|standard|deep] [--agents N] [--employees N] [--max-cost USD] [--inclusion on|off] [--max-steps 30] [--concurrency 3] [--out runs/x] [--mailpit http://127.0.0.1:54324] [--email-domain agents.test] [--sandbox-outbox http://localhost:3000/api/sandbox/outbox] [--store postgres://…] [--app name] [--trigger nightly|pr|manual] [--ci-url url] [--screenshot-days 7] [--browser-state dir] [--queue redis://…] [--agent-token-cap N] [--agent-minutes N] [--evaluators N] [--people runs/x/people.json]',
+    'Usage: npx debutly (settings in debutly.json; npx debutly init writes one) or npx debutly --url <url> --goal "<goal>" --icp "<ideal customer profile>" [--as customer|tester|both] [--customers N | --customers "<who>" --customers "<who>"] [--testers N | --testers design --testers "<what to look at>"] [--unit individual|business] [--tier quick|standard|deep] [--employees N] [--max-cost USD] [--inclusion on|off] [--max-steps 30] [--concurrency 3] [--out runs/x] [--mailpit http://127.0.0.1:54324] [--email-domain agents.test] [--sandbox-outbox http://localhost:3000/api/sandbox/outbox] [--store postgres://…] [--app name] [--trigger nightly|pr|manual] [--ci-url url] [--screenshot-days 7] [--browser-state dir] [--queue redis://…] [--agent-token-cap N] [--agent-minutes N] [--evaluators N] [--people runs/x/people.json]',
   );
   process.exit(1);
 }
@@ -100,12 +116,16 @@ try {
 }
 const size = resolveRunSize({
   tier: values.tier,
-  units: values.agents !== undefined ? Number(values.agents) : undefined,
+  units: wantCustomers ? crew.customers : undefined,
   employees: values.employees !== undefined ? Number(values.employees) : undefined,
 });
 const employees = Math.min(Math.max(size.employees || 0, 0), MAX_EMPLOYEES);
 const count = size.units;
-const maxSteps = Number(values["max-steps"]);
+const maxSteps = Number(values["max-steps"] ?? 30);
+const testerSteps = values["max-steps"] !== undefined ? maxSteps : undefined;
+// For testers alone, the goal is what to test first, and may be left out.
+const goal = values.goal ?? "";
+const icp = values.icp ?? "";
 let reused: CustomerUnit[] | undefined;
 try {
   reused = values.people ? await readPeople(values.people) : undefined;
@@ -119,17 +139,23 @@ if (unitKind === "business" && employees > 0 && !values.mailpit) {
 
 // Before anything is spent: what could this run cost?
 const navModel = process.env.DEBUTLY_NAV_MODEL ?? (process.env.DEBUTLY_PROVIDER === "openai-compatible" ? "" : "claude-haiku-4-5");
-const agents = reused ? peopleCount(reused) : agentCount(unitKind, { ...size, employees });
+const testers = reused || !crew.testers.length ? [] : testerUnits(crew.testers);
+const customers = reused ? peopleCount(reused) : wantCustomers ? agentCount(unitKind, { ...size, employees }) : 0;
+// The page check uses no model, so it costs nothing.
+const eachTesterSteps = testers.flatMap((u) => (u.kind === "individual" && u.person.tester !== "sweep" ? [stepsFor(u.person, maxSteps, testerSteps)] : []));
+const agents = customers + eachTesterSteps.length;
 const price = await fetchModelPrice(navModel);
 const evaluatorCount = values.evaluators !== undefined ? Number(values.evaluators) : 0;
 // No price for this model (newer than the list): estimate with a cautious stand-in, never refuse to run.
 const { price: estimatePrice, assumed: assumedPrice } = priceOrCautious(price, navModel);
-const depthEstimate = estimateRunCost({ agents, maxSteps, price: estimatePrice });
+const costOf = (n: number, steps: number) => (n ? estimateRunCost({ agents: n, maxSteps: steps, price: estimatePrice }) : { low: 0, high: 0 });
+const parts = [costOf(customers, maxSteps), ...eachTesterSteps.map((n) => costOf(1, n))];
+const depthEstimate = parts.reduce((sum, part) => (sum && part ? { low: sum.low + part.low, high: sum.high + part.high } : null));
 const breadthEstimate = evaluatorCount ? estimatePerceptionCost({ evaluators: evaluatorCount, experiment: false, price: estimatePrice }) : { low: 0, high: 0 };
 const estimate = depthEstimate && breadthEstimate ? { low: depthEstimate.low + breadthEstimate.low, high: depthEstimate.high + breadthEstimate.high } : null;
 console.log(
   estimate
-    ? `Estimated cost: $${estimate.low.toFixed(2)}–$${estimate.high.toFixed(2)} (${agents} agents × up to ${maxSteps} steps${evaluatorCount ? ` + ${evaluatorCount} evaluators` : ""} on ${navModel}${assumedPrice ? `; no price found, so assuming $${CAUTIOUS_PRICE.inputPerMTok}/$${CAUTIOUS_PRICE.outputPerMTok} per million tokens` : ""})`
+    ? `Estimated cost: $${estimate.low.toFixed(2)}–$${estimate.high.toFixed(2)} (${agents} agents × up to ${Math.max(customers ? maxSteps : 0, ...eachTesterSteps)} steps${evaluatorCount ? ` + ${evaluatorCount} evaluators` : ""} on ${navModel}${assumedPrice ? `; no price found, so assuming $${CAUTIOUS_PRICE.inputPerMTok}/$${CAUTIOUS_PRICE.outputPerMTok} per million tokens` : ""})`
     : `Estimated cost: unknown (no price found for ${navModel})`,
 );
 if (values["max-cost"] !== undefined) {
@@ -157,14 +183,16 @@ let units: CustomerUnit[];
 if (reused) {
   console.log(`The same ${agents} agents as before, from ${values.people}:`);
   units = reused;
+} else if (!wantCustomers) {
+  units = testers;
 } else {
   console.log(`Generating ${count} ${unitKind === "business" ? `business crew(s) with ${employees} employees each` : "individual(s)"}...`);
-  units = await generateUnits(judge, values.icp, { kind: unitKind, count, employees, languages });
+  units = await generateUnits(judge, icp, { kind: unitKind, count, employees, languages, profiles: crew.profiles });
   if (values.inclusion !== "off") {
     const dayOfYear = Math.floor((Date.now() - Date.UTC(new Date().getUTCFullYear(), 0, 1)) / 86_400_000);
     units = withInclusion(units, dayOfYear);
   }
-  units = withLanguages(units, languages);
+  units = [...withLanguages(withDevices(units), languages), ...testers];
 }
 
 const describe = (p: Persona) =>
@@ -186,7 +214,7 @@ const opened = values.store ? await openDb(values.store) : undefined;
 const store = opened ? new PgRunStore(opened.db) : undefined;
 const origin = runOrigin({ app: values.app, trigger: values.trigger, ciUrl: values["ci-url"] }, process.env);
 const runId = store
-  ? await store.createRun({ ...origin, targetUrl: values.url, goal: values.goal, icp: values.icp, tier: size.tier, unitKind, model: navModel, estimate })
+  ? await store.createRun({ ...origin, targetUrl: values.url, goal, icp, tier: size.tier, unitKind, model: navModel, estimate })
   : undefined;
 // Screenshots: S3 when it is configured; otherwise, with a store, the database (compact JPEGs,
 // old ones pruned) as well as the run folder, so the dashboard has them with nothing but Postgres.
@@ -219,11 +247,12 @@ const caps = {
 console.log(`Running against ${values.url}${values.mailpit ? " (with inboxes)" : ""}...`);
 const result = await runSimulation({
   url: values.url,
-  goal: values.goal,
+  goal,
   units,
   llm: nav,
   judge,
   maxSteps,
+  testerSteps,
   concurrency: Number(values.concurrency),
   outDir,
   inbox: values.mailpit ? new MailpitInbox(values.mailpit) : undefined,
@@ -248,7 +277,7 @@ const result = await runSimulation({
             mailpitUrl: values.mailpit,
             emailDomain: values["email-domain"] ?? "agents.test",
             runTag,
-          })
+          }, testerSteps)
       : undefined,
 });
 await queueEvents?.close();
@@ -260,7 +289,7 @@ if (evaluatorCount > 0) {
   const perception = await runPerception({
     llm: nav,
     judge,
-    icp: values.icp,
+    icp,
     product: values.url,
     exhibitsByVariant: { main: exhibitsFromSessions(result.sessions) },
     evaluators: evaluatorCount,
@@ -270,7 +299,7 @@ if (evaluatorCount > 0) {
     functional: result.findings,
   });
   const readiness = join(outDir, "launch-readiness.md");
-  await writeFile(readiness, renderLaunchReadiness({ target: values.url, icp: values.icp, result: perception, functional: result.findings }));
+  await writeFile(readiness, renderLaunchReadiness({ target: values.url, icp, result: perception, functional: result.findings }));
   console.log(`Launch Readiness: ${readiness}`);
 }
 

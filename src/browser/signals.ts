@@ -1,4 +1,4 @@
-import type { Page, Response } from "playwright";
+import type { Page, Request, Response } from "playwright";
 import type { Signal } from "../types";
 
 const BODY_CHARS = 500;
@@ -9,6 +9,15 @@ const REPLY_MAX_BYTES = 256 * 1024;
 /** Requests the app makes itself, whose JSON reply is how it tells the page what happened. */
 const APP_REQUESTS = new Set(["fetch", "xhr"]);
 const MESSAGE_CHARS = 200;
+
+/** A page, or an answer the page was waiting for, slower than this after a click is reported. */
+export const SLOW_FOLLOWED_MS = 5_000;
+/** On a slow connection everything takes longer; only what is slow even for that is reported. */
+const SLOW_ON_SLOW_NETWORK_MS = 15_000;
+/** How long an agent waits for the page a click asked for, and for the answers to what it set off. */
+const PAGE_WAIT_MS = 30_000;
+const PAGE_WAIT_SLOW_NETWORK_MS = 90_000;
+const ANSWER_WAIT_MS = 15_000;
 
 /**
  * The error a GraphQL reply carries when it has no result: "errors" with no "data". A reply that
@@ -29,11 +38,27 @@ export function apiErrorIn(body: string): string | undefined {
   return message ? message.slice(0, MESSAGE_CHARS) : undefined;
 }
 
+const addressOf = (url: string) => url.split(/[?#]/)[0];
+
 export class SignalCollector {
   private buffer: Signal[] = [];
   private reading = new Set<Promise<void>>();
+  /** The page asked for and not yet in. */
+  private arriving?: { request: Request; at: number };
+  private loaded?: { url: string; ms: number };
+  /** What the page itself has asked for since the last mark() and is still waiting for. */
+  private readonly waiting = new Map<Request, number>();
+  /** Addresses that never answered in time (a long poll): not waited for again. */
+  private readonly endless = new Set<string>();
+  private readonly slowAnswers = new Set<string>();
+  private sent = 0;
+  private timing?: { slowNetwork: boolean };
 
-  constructor(page: Page) {
+  constructor(private readonly page: Page) {
+    page.on("request", (r) => this.asked(r));
+    page.on("requestfinished", (r) => this.answered(r, true));
+    page.on("requestfailed", (r) => this.answered(r, false));
+    page.on("domcontentloaded", () => this.arrived());
     page.on("console", (msg) => {
       if (msg.type() === "error") this.buffer.push({ kind: "console_error", message: msg.text(), url: page.url() });
     });
@@ -74,6 +99,99 @@ export class SignalCollector {
       this.buffer.push({ kind: "dialog", dialogType: dialog.type(), message: dialog.message(), url: page.url() });
       dialog.accept().catch(() => {});
     });
+  }
+
+  private asked(r: Request): void {
+    this.sent++;
+    if (r.isNavigationRequest()) {
+      let main = false;
+      try {
+        main = r.frame() === this.page.mainFrame();
+      } catch {
+        // its frame is already gone
+      }
+      if (main && !r.redirectedFrom()) this.arriving = { request: r, at: Date.now() };
+      else if (main && this.arriving) this.arriving.request = r;
+    } else if (APP_REQUESTS.has(r.resourceType())) this.waiting.set(r, Date.now());
+  }
+
+  private answered(r: Request, ok: boolean): void {
+    // A download, or a page the person left before it came: there is nothing to wait for.
+    if (!ok && this.arriving?.request === r) this.arriving = undefined;
+    const since = this.waiting.get(r);
+    this.waiting.delete(r);
+    if (since !== undefined && ok) this.timeAnswer(r, Date.now() - since, true);
+  }
+
+  private arrived(): void {
+    if (!this.arriving) return;
+    const ms = Date.now() - this.arriving.at;
+    this.arriving = undefined;
+    this.loaded = { url: this.page.url(), ms };
+    if (this.timing && ms >= (this.timing.slowNetwork ? SLOW_ON_SLOW_NETWORK_MS : SLOW_FOLLOWED_MS)) {
+      this.buffer.push({ kind: "slow_load", url: this.page.url(), ms, finished: true, slowNetwork: this.timing.slowNetwork, followed: true });
+    }
+  }
+
+  // On a slow connection an answer's time says little about the app; the page's is enough there.
+  private timeAnswer(r: Request, ms: number, finished: boolean): void {
+    if (!this.timing || this.timing.slowNetwork || ms < SLOW_FOLLOWED_MS) return;
+    const key = addressOf(r.url());
+    if (this.slowAnswers.has(key)) return;
+    this.slowAnswers.add(key);
+    this.buffer.push({ kind: "slow_load", url: this.page.url(), ms, finished, slowNetwork: false, followed: true, request: r.url() });
+  }
+
+  /** From here on, slow pages and answers are reported. The first page is timed where it is opened. */
+  timePages(slowNetwork: boolean): void {
+    this.timing = { slowNetwork };
+    this.loaded = undefined;
+  }
+
+  /** Before an action: what is asked for from now on is its doing. */
+  mark(): void {
+    this.sent = 0;
+    this.loaded = undefined;
+    this.waiting.clear();
+  }
+
+  /** How many requests left since mark(). */
+  get requests(): number {
+    return this.sent;
+  }
+
+  /** The page that arrived since mark(), and how long it took. */
+  get load(): { url: string; ms: number } | undefined {
+    return this.loaded;
+  }
+
+  /**
+   * After an action: waits for the page it asked for and the answers it set off, as a person
+   * watching the spinner does. Without this an agent whose click asked for a slow page looked at the
+   * old one, was told nothing had changed, and pressed again.
+   */
+  async answers(shouldStop?: () => Promise<boolean> | boolean): Promise<void> {
+    const start = Date.now();
+    const pageWait = this.timing?.slowNetwork ? PAGE_WAIT_SLOW_NETWORK_MS : PAGE_WAIT_MS;
+    for (let look = 0; ; look++) {
+      const passed = Date.now() - start;
+      const page = this.arriving && passed < pageWait;
+      const answer = [...this.waiting.keys()].some((r) => !this.endless.has(addressOf(r.url()))) && passed < ANSWER_WAIT_MS;
+      if (!page && !answer) break;
+      if (shouldStop && look % 10 === 9 && (await shouldStop())) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    for (const [r, since] of this.waiting) {
+      const address = addressOf(r.url());
+      if (this.endless.has(address)) continue;
+      this.endless.add(address);
+      this.timeAnswer(r, Date.now() - since, false);
+    }
+    if (this.arriving && this.timing) {
+      const { request, at } = this.arriving;
+      this.arriving = undefined;
+      this.buffer.push({ kind: "slow_load", url: request.url(), ms: Date.now() - at, finished: false, slowNetwork: this.timing.slowNetwork, followed: true });
+    }
   }
 
   /** Reads an app's JSON reply for an error that a 200 status hides, and records it. */

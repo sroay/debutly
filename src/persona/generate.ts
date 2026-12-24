@@ -73,14 +73,14 @@ async function ask<T>(llm: LlmClient, system: string, content: string, schema: z
   }
 }
 
-export async function generatePersonas(llm: LlmClient, icp: string, count: number, system = SYSTEM, languages: string[] = []): Promise<Persona[]> {
+export async function generatePersonas(llm: LlmClient, icp: string, count: number, system = SYSTEM, languages: string[] = [], profiles: string[] = []): Promise<Persona[]> {
   const parsed = await ask(
     llm,
     system,
-    `Ideal customer profile:\n${icp}\n\nReturn a JSON array of ${count} distinct personas. Each item: ${PERSONA_SHAPE}.${withRequest(languages)}`,
-    z.array(PersonaSchema),
+    `${customersAre(icp)}Return a JSON array of ${count} distinct personas${oneEach(profiles)}. Each item: ${PERSONA_SHAPE}.${withRequest(languages)}`,
+    z.array(PersonaSchema).min(profiles.length, `there should be ${profiles.length}, one for each description`),
   );
-  return parsed.slice(0, count).map((persona, i) => ({ id: `p${i + 1}`, ...persona }));
+  return parsed.slice(0, count).map((persona, i) => ({ id: `p${i + 1}`, ...persona, ...(profiles[i] ? { profile: profiles[i] } : {}) }));
 }
 
 export interface UnitOptions {
@@ -90,21 +90,28 @@ export interface UnitOptions {
   employees: number;
   /** First languages to give the people (lang codes); none means English. */
   languages?: string[];
+  /** Who each one is, in the team's words; as many as `count`. */
+  profiles?: string[];
 }
+
+const customersAre = (icp: string) => (icp ? `Ideal customer profile:\n${icp}\n\n` : "");
+/** Asked for by description, a customer has to be that one: a run compares them by it. */
+const oneEach = (profiles: string[]) =>
+  profiles.length ? `, one for each of these descriptions, in this order (keep to all that a description says, make up the rest, and give each a goal that fits it):\n${profiles.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n` : "";
 
 const withRequest = (languages: string[]) => (languages.length ? ` ${languageRequest(languages)}` : "");
 
 /** Customer units from an ICP: individuals (B2C) or business crews of owner + employees (B2B). */
 export async function generateUnits(llm: LlmClient, icp: string, o: UnitOptions): Promise<CustomerUnit[]> {
   if (o.kind === "individual") {
-    const people = await generatePersonas(llm, icp, o.count, INDIVIDUAL_SYSTEM, o.languages);
+    const people = await generatePersonas(llm, icp, o.count, INDIVIDUAL_SYSTEM, o.languages, o.profiles);
     return people.map((person) => ({ kind: "individual", id: person.id, person }));
   }
   const parsed = await ask(
     llm,
     BUSINESS_SYSTEM,
-    `Ideal customer profile:\n${icp}\n\nReturn a JSON array of ${o.count} distinct businesses. Each item: {"business": {"name": string, "archetype": string, "size": number of people, "monthlyBudget": number in USD they would spend on a tool like this, "goal": string}, "owner": the decision-maker, ${PERSONA_SHAPE}, "employees": ${o.employees} employees, each ${PERSONA_SHAPE.slice(0, -1)}, "role": their job title}}.${withRequest(o.languages ?? [])}`,
-    z.array(BusinessUnitSchema),
+    `${customersAre(icp)}Return a JSON array of ${o.count} distinct businesses${oneEach(o.profiles ?? [])}. Each item: {"business": {"name": string, "archetype": string, "size": number of people, "monthlyBudget": number in USD they would spend on a tool like this, "goal": string}, "owner": the decision-maker, ${PERSONA_SHAPE}, "employees": ${o.employees} employees, each ${PERSONA_SHAPE.slice(0, -1)}, "role": their job title}}.${withRequest(o.languages ?? [])}`,
+    z.array(BusinessUnitSchema).min(o.profiles?.length ?? 0, `there should be ${o.profiles?.length ?? 0}, one for each description`),
   );
   return parsed.slice(0, o.count).map((u, i) => {
     const id = `u${i + 1}`;
@@ -112,7 +119,7 @@ export async function generateUnits(llm: LlmClient, icp: string, o: UnitOptions)
       kind: "business",
       id,
       business: u.business,
-      owner: { id: `${id}-o`, ...u.owner, role: "Owner" },
+      owner: { id: `${id}-o`, ...u.owner, role: "Owner", ...(o.profiles?.[i] ? { profile: o.profiles[i] } : {}) },
       employees: u.employees.slice(0, o.employees).map((e, j) => ({ id: `${id}-e${j + 1}`, ...e })),
     };
   });

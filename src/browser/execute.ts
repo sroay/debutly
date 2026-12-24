@@ -62,7 +62,14 @@ export interface ExecuteOptions {
    * those are still chosen as a mouse would.
    */
   keyboard?: boolean;
+  /** Requests the page has sent since the action began: with none, a click that changed nothing is noted. */
+  requests?: () => number;
 }
+
+export const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+/** Between two presses in a hurry: faster than most pages disable the button. */
+const TWICE_MS = 80;
 
 // Roles reached with arrow keys inside their list, menu, tab list or group, not with Tab.
 const ARROW_KEY_ITEMS = new Set(["option", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "treeitem", "radio", "input:radio"]);
@@ -220,7 +227,10 @@ export function describeFailure(err: unknown): string {
   if (covered) return `${COVERED}: ${covered[1].slice(0, 160)}`;
   if (/element is not enabled|element is disabled/.test(message)) return "the element is disabled";
   if (/element is not visible/.test(message)) return "the element is not visible";
-  return message.split("\n")[0];
+  const waited = message.match(/^(?:(\w+)\.)?(\w+): Timeout (\d+)ms exceeded/);
+  if (waited) return `${waited[1] === "page" ? "the page didn't finish loading" : "it didn't respond"} within ${Math.round(Number(waited[3]) / 1000)} seconds`;
+  // "locator.fill: Error: …" names Playwright's method, which means nothing to a reader.
+  return message.split("\n")[0].replace(/^(?:locator|page|elementHandle|frame|keyboard|mouse)\.\w+: (?:Error: )?/, "");
 }
 
 // When Playwright gives up waiting on an element it says only "Timeout exceeded", and an agent
@@ -433,6 +443,34 @@ async function upload(page: Page, target: Locator, isFileField: boolean, wanted?
   await picker.setFiles(files[wanted ?? sampleFor(await picker.element().getAttribute("accept"))]);
 }
 
+/** Long enough for a menu to open or a message to show, after which a button is taken to have done nothing. */
+const NOTHING_MS = 700;
+
+// Whether anything at all about the page changed: its elements (those in open shadow roots too),
+// what fields hold, where it is scrolled to and what has focus. Not how it looks: two pictures of an
+// unchanged page can differ in a pixel nobody sees.
+const PAGE_STATE = `() => [scrollX, scrollY, document.activeElement === document.body || !document.activeElement ? '' : document.activeElement.tagName + (document.activeElement.id || ''), ...[...document.querySelectorAll('input, textarea, select')].map((e) => e.value + e.checked)].join('|')`;
+const WATCH_CHANGES = `(() => {
+  const w = { changes: 0, state: (${PAGE_STATE})() };
+  const seen = new MutationObserver((list) => { w.changes += list.length; });
+  const all = { subtree: true, childList: true, attributes: true, characterData: true };
+  seen.observe(document, all);
+  for (const e of document.querySelectorAll('*')) if (e.shadowRoot) seen.observe(e.shadowRoot, all);
+  w.stop = () => seen.disconnect();
+  window.__debutlyWatch = w;
+})()`;
+const NOTHING_CHANGED = `(() => {
+  const w = window.__debutlyWatch;
+  if (!w) return false;
+  w.stop();
+  delete window.__debutlyWatch;
+  // The pressed button takes focus itself, which is no answer.
+  const strip = (s) => s.split('|').filter((_, i) => i !== 2).join('|');
+  const el = document.activeElement;
+  const moved = el && el !== document.body && el.tagName !== 'BUTTON' && el.getAttribute('role') !== 'button' && w.state.split('|')[2] !== el.tagName + (el.id || '');
+  return w.changes === 0 && !moved && strip((${PAGE_STATE})()) === strip(w.state);
+})()`;
+
 export async function execute(
   page: Page,
   action: Action,
@@ -462,8 +500,18 @@ export async function execute(
             if (await pressEnterThenSpace(page, action.id)) result.enterIgnored = true;
           } else if (!FOCUS_ONLY.test(el.role)) await page.keyboard.press("Enter");
         } else if (action.type === "click") {
+          const plain = opts.requests && !action.twice && BUTTON_ROLE.test(el.role) && !el.disabled;
+          const before = page.url();
+          let picker = false;
+          const picking = () => (picker = true);
+          if (plain) {
+            page.on("filechooser", picking);
+            await page.evaluate(WATCH_CHANGES).catch(() => {});
+          }
           try {
-            await (el.role === "clickable" ? await textPartOf(page, action.id) : locator).click({ timeout: 5_000 });
+            // Not waiting here for a page it asks for: one slower than 5 s made the click itself
+            // "fail". The loop waits for the page, and times it.
+            await (el.role === "clickable" ? await textPartOf(page, action.id) : locator).click({ timeout: 5_000, noWaitAfter: true });
           } catch (err) {
             if (!describeFailure(err).startsWith(COVERED) || !(await clickVisiblePart(page, action.id))) {
               // Something open over the page took the click: the agent is told what to do, as a
@@ -472,6 +520,17 @@ export async function execute(
               if (open) throw new Unusable(`${open} is open over the page and takes the click: finish it, choose from it or close it (Escape, or its close button) first`);
               throw err;
             }
+          }
+          if (action.twice) {
+            await page.waitForTimeout(TWICE_MS);
+            // Where it was, if it is still there: a button that went away, or was disabled, did its job.
+            await locator.click({ timeout: 500, noWaitAfter: true }).catch(() => {});
+          }
+          if (plain) {
+            await page.waitForTimeout(NOTHING_MS);
+            page.off("filechooser", picking);
+            const still = (await page.evaluate(NOTHING_CHANGED).catch(() => false)) as boolean;
+            if (still && !picker && !opts.requests!() && page.url() === before) result.noEffect = true;
           }
         } else if (el.tag === "select") await choose(locator, action.text, allowed);
         else if (customDropdown) await pick(page, locator, action.text, allowed);
@@ -493,9 +552,19 @@ export async function execute(
         if (target.origin !== new URL(origin).origin && !allowUrl(target.href)) {
           return { blocked: `off-origin navigation refused: ${target.href}` };
         }
-        await page.goto(target.href);
+        await page.goto(target.href, { waitUntil: "domcontentloaded" });
         break;
       }
+      case "back":
+        // A page that came from the browser's memory answers null, as does having nowhere to go back to.
+        await page.goBack({ waitUntil: "domcontentloaded" });
+        break;
+      case "reload":
+        await page.reload({ waitUntil: "domcontentloaded" });
+        break;
+      case "screen":
+        await page.setViewportSize(action.size === "phone" ? PHONE : DESKTOP);
+        break;
       case "press":
         for (const name of await namesAKeyWouldActivate(page, action.key, obs)) refuseDestructive(name, allowed);
         await page.keyboard.press(action.key);

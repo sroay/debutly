@@ -6,6 +6,10 @@ import { OUT_OF_CREDITS } from "../llm/types";
 import { languageName } from "../persona/language";
 import type { CustomerUnit, Finding, Session } from "../types";
 import { renderFixFirst, shotPath } from "./fix-first";
+import { customersOf, renderJourneys, renderTested, testersOf } from "./two-ways";
+
+/** Of a tester's long session, the steps that led up to what it found. */
+const LAST_STEPS = 10;
 
 export interface ReportInput {
   targetUrl: string;
@@ -29,7 +33,11 @@ function renderFinding(f: Finding, sessions: Session[]): string {
     "",
     f.detail,
     "",
-    MEASURED.has(f.kind)
+    f.kind === "reported"
+      ? `Noted by ${f.hitBy.length === 1 ? "one agent" : `${f.hitBy.length} agents`} (${f.confidence} confidence). Check it by hand.`
+      : f.hitBy.every((id) => sessions.find((s) => s.agentId === id)?.tester === "sweep")
+      ? `Measured by the page check on ${f.pagePath}.`
+      : MEASURED.has(f.kind)
       ? `Measured by the browser on ${f.pagePath}, by ${f.hitBy.length} of ${f.visitors} agents who visited it.`
       : `Hit by ${f.hitBy.length} of ${f.visitors} agents who visited ${f.pagePath} (${f.confidence} confidence).`,
   ];
@@ -37,8 +45,11 @@ function renderFinding(f: Finding, sessions: Session[]): string {
   const ev = f.evidence[0];
   const session = sessions.find((s) => s.agentId === ev?.agentId);
   if (ev && session) {
-    lines.push("", `Reproduction (${session.personaName}):`, "");
-    for (const step of session.steps.slice(0, ev.stepIndex + 1)) {
+    const all = session.steps.slice(0, ev.stepIndex + 1);
+    // The page check's steps don't build on each other; only the last matters.
+    const steps = session.tester === "sweep" ? [] : session.tester ? all.slice(-LAST_STEPS) : all;
+    if (steps.length) lines.push("", `Reproduction (${session.personaName}${steps.length < all.length ? `, after ${all.length - steps.length} earlier steps; all are in sessions.json` : ""}):`, "");
+    for (const step of steps) {
       lines.push(`${step.index + 1}. ${describeAction(step.action, step.observation)} — "${step.reasoning}"`);
     }
     const shot = session.steps[ev.stepIndex]?.screenshotPath;
@@ -84,14 +95,14 @@ function renderUnits(units: CustomerUnit[], sessions: Session[]): string[] {
 
 // Access need and first language, e.g. "screen reader, Arabic".
 const needLabel = (s: Session) =>
-  [s.inclusion?.replace(/_/g, " "), s.language && s.language !== "en" ? languageName(s.language) : ""].filter(Boolean).join(", ") || "—";
+  [s.inclusion?.replace(/_/g, " "), s.device, s.language && s.language !== "en" ? languageName(s.language) : ""].filter(Boolean).join(", ") || "—";
 
 // How far an agent that didn't get there got, in the outcomes table: " (3 of 4 parts done)".
 const partsDone = (s: Session) => (s.progress?.length ? ` (${s.progress.filter((p) => p.done).length} of ${s.progress.length} parts done)` : "");
 
 // The agents' own reasons are often the clearest statement of a blocker.
 function renderStops(sessions: Session[]): string {
-  const lines = sessions.flatMap((s) => {
+  const lines = customersOf(sessions).flatMap((s) => {
     const verb = STOP_VERB[s.outcome];
     if (!verb) return [];
     const last = s.steps.at(-1)?.observation.url;
@@ -156,6 +167,8 @@ export function renderReport(input: ReportInput): string {
   const real = input.findings.filter((f) => !f.sandboxCause);
   const confident = real.filter((f) => f.confidence !== "low");
   const low = real.filter((f) => f.confidence === "low");
+  const customers = customersOf(input.sessions);
+  const testers = testersOf(input.sessions).filter((s) => s.tester !== "sweep").length;
   const count = (s: Finding["severity"]) => confident.filter((f) => f.severity === s).length;
 
   return [
@@ -164,24 +177,28 @@ export function renderReport(input: ReportInput): string {
     `> Simulated evidence — not real traction. Findings come from AI agents, not real users.`,
     "",
     `Target: ${input.targetUrl}  `,
-    `Goal: ${input.goal}  `,
-    `Agents: ${input.sessions.length}  `,
+    ...(input.goal ? [`Goal: ${input.goal}  `] : []),
+    `Agents: ${[customers.length ? `${customers.length} customer${customers.length === 1 ? "" : "s"}` : "", testers ? `${testers} tester${testers === 1 ? "" : "s"} and the page check` : ""].filter(Boolean).join(", ")}  `,
     ...renderCost(input.usage, input.model),
     `Findings: ${count("blocker")} blocker, ${count("major")} major, ${count("minor")} minor (${low.length} low-confidence${caused.length ? `, ${caused.length} caused by the test environment` : ""})`,
     "",
     ...renderOutOfCredits(input.sessions),
     ...renderFixFirst(input.sessions, input.findings, needLabel),
     ...renderUnits(input.units ?? [], input.sessions),
+    ...renderJourneys(input.sessions, needLabel),
+    ...renderTested(input.sessions),
+    ...(customers.length ? [
     `## Agent outcomes`,
     "",
     `| Persona | Role | Needs | Outcome | Note |`,
     `|---|---|---|---|---|`,
-    ...input.sessions.map((s) => `| ${s.personaName} | ${s.role ?? "—"} | ${needLabel(s)} | ${s.outcome}${partsDone(s)} | ${s.outcomeNote} |`),
+    ...customers.map((s) => `| ${s.personaName} | ${s.role ?? "—"} | ${needLabel(s)} | ${s.outcome}${partsDone(s)} | ${s.outcomeNote} |`),
     "",
     `## Where agents stopped`,
     "",
     renderStops(input.sessions),
     "",
+    ] : []),
     `## Findings`,
     "",
     ...(input.findings.some((f) => f.wcag?.length)
