@@ -50,7 +50,7 @@ Any assistant that can start a local MCP server works the same way: the command 
 
 ## What it uses
 
-A run counts towards your plan's usage limits like any other work. Three customers with up to 30 steps each is a sensible first run. A run is limited to 10 customers.
+A run counts towards your plan's usage limits like any other work. Three customers with up to 30 steps each is a sensible first run. In our tests with Claude Haiku 5.5, each customer used about 80,000 tokens on a small app and about 210,000 on a longer journey through a full product (34 to 54 steps). A run is limited to 10 customers.
 
 Pages go to the company whose assistant you use, under the terms of your plan. See [Data and privacy](/docs/data-and-privacy).
 
