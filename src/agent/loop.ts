@@ -160,18 +160,31 @@ async function openFirstPage(
  */
 function watchNewTabs(page: Page): string[] {
   const opened: string[] = [];
+  // Only a tab's first address counts: one that sends people on at once could be known by where it
+  // led, and then the way out to the live site went unreported.
+  const known = new Set<Page>();
+  let unnamed = 0;
+  const isNew = (tab: Page) => {
+    if (known.has(tab)) return false;
+    known.add(tab);
+    if (!unnamed) return true;
+    unnamed--;
+    return false;
+  };
   page.context().on("request", (r) => {
     if (!r.isNavigationRequest() || r.redirectedFrom()) return;
-    let elsewhere = true;
+    let tab: Page | undefined;
     try {
-      elsewhere = r.frame().page() !== page;
+      tab = r.frame().page();
     } catch {
-      // a new tab's first request leaves before its frame exists
+      unnamed++; // a new tab's first request leaves before its frame exists
     }
-    if (elsewhere) opened.push(r.url());
+    if (!tab || (tab !== page && isNew(tab))) opened.push(r.url());
   });
   page.context().on("page", (tab) => {
-    if (tab !== page) void tab.close().catch(() => {});
+    if (tab === page) return;
+    if (unnamed) isNew(tab); // else its first request is still to come
+    void tab.close().catch(() => {});
   });
   return opened;
 }
