@@ -691,6 +691,7 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
   // Per refused-request signature: the Arabic each agent had typed into the form just before.
   const arabicInput = new Map<string, Map<string, ArabicField[]>>();
   const presses = new Map<string, Presses>();
+  const coveredOnce: { candidate: Candidate; by: string; agentId: string; stepIndex: number }[] = [];
 
   const record = (c: Candidate, agentId: string, stepIndex: number) => {
     let f = found.get(c.signature);
@@ -883,20 +884,18 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
         const control = `${target.role} "${target.name}"`;
         const times = (covered.get(control) ?? 0) + 1;
         covered.set(control, times);
-        if (times === COVERED_REPEATS && !pressedLater(s.steps, step.index, pagePath, control)) {
+        if (times <= COVERED_REPEATS && !pressedLater(s.steps, step.index, pagePath, control)) {
           const by = step.error!.slice(COVERED.length).replace(/^:\s*/, "");
-          record(
-            {
-              signature: `covered:${pagePath}:${control}`,
-              kind: "covered",
-              title: `Can't click ${control} on ${pagePath}: something covers it`,
-              detail: `Every click on the ${control} landed on another element${by ? ` (${by})` : ""} lying over it, so a person can't press it either.`,
-              pagePath,
-              severity: severityFor("covered", [pagePath]),
-            },
-            s.agentId,
-            step.index,
-          );
+          const candidate: Candidate = {
+            signature: `covered:${pagePath}:${control}`,
+            kind: "covered",
+            title: `Can't click ${control} on ${pagePath}: something covers it`,
+            detail: `Every click on the ${control} landed on another element${by ? ` (${by})` : ""} lying over it, so a person can't press it either.`,
+            pagePath,
+            severity: severityFor("covered", [pagePath]),
+          };
+          if (times === COVERED_REPEATS) record(candidate, s.agentId, step.index);
+          else coveredOnce.push({ candidate, by, agentId: s.agentId, stepIndex: step.index });
         }
       }
 
@@ -947,6 +946,15 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
   for (const { worked, unsure, vain } of presses.values()) {
     const inVain = new Set(vain.map((v) => v.agentId).filter((id) => !unsure.has(id)));
     if (!worked && inVain.size > unsure.size) for (const v of vain) record(v.candidate, v.agentId, v.stepIndex);
+  }
+
+  // One try each, but the same thing lay over it for two people: people who can't press a button give up
+  // on it, so waiting for a second try missed the bar that stopped two customers (Believele, 2026-12-25).
+  for (const { candidate, by, agentId, stepIndex } of coveredOnce) {
+    const same = coveredOnce.filter((o) => o.candidate.signature === candidate.signature && o.by === by);
+    const known = found.get(candidate.signature);
+    if (known?.hitBy.includes(agentId)) continue;
+    if (known || new Set(same.map((o) => o.agentId)).size > 1) record(candidate, agentId, stepIndex);
   }
   mergeDeadLinks(found);
 

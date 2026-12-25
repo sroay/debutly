@@ -261,6 +261,22 @@ it("reports a control that something keeps covering, even when the agent works r
   expect(f.evidence).toEqual([{ agentId: "a", stepIndex: 2 }]);
 });
 
+it("reports a covered control two people met once each, under the same thing (Believele, 2026-12-25)", () => {
+  // The phone's bottom bar lay over "Generate CV": two customers tried it once each and gave up.
+  const bar = '<nav aria-label="Main" class="fixed bottom-3">';
+  const coveredCv = (by = bar): Step => ({ ...step(0, "/dashboard/documents", [], { type: "click", id: 0 }, ["Generate CV"]), error: `another element covers it: ${by}` });
+  const pressedCv = step(1, "/dashboard/documents", [], { type: "click", id: 0 }, ["Generate CV"]);
+  const coveredIn = (...sessions: Session[]) => detectFindings(sessions).filter((f) => f.kind === "covered");
+  const [f, ...more] = coveredIn(session("a", [coveredCv()]), session("b", [coveredCv()]));
+  expect(more).toEqual([]);
+  expect(f).toMatchObject({ title: 'Can\'t click button "Generate CV" on /dashboard/documents: something covers it', hitBy: ["a", "b"] });
+  // Different things over it, or one of them got past it: not sure enough.
+  expect(coveredIn(session("a", [coveredCv()]), session("b", [coveredCv('<div class="toast">')]))).toEqual([]);
+  expect(coveredIn(session("a", [coveredCv()]), session("b", [coveredCv(), pressedCv]))).toEqual([]);
+  // Someone on a wide screen who pressed it says nothing about the phone.
+  expect(coveredIn(session("a", [coveredCv()]), session("b", [coveredCv()]), session("c", [pressedCv]))).toHaveLength(1);
+});
+
 it("drops a covered control the agent pressed fine later on the same page: what lay over it went away (2026-11-04)", () => {
   // A dropdown list over "Add agents": the agent chose from it, then pressed Add agents.
   const coveredAdd = (index: number): Step => ({ ...step(index, "/inboxes/new/agents", [], { type: "click", id: 0 }, ["Add agents"]), error: "another element covers it: <button type=\"button\">" });
