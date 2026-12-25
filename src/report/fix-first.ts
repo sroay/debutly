@@ -70,6 +70,8 @@ export function nextStep(f: Finding): string {
       return "Correct the link's address, or put the page back.";
     case "broken_image":
       return "Correct the image's address, or put the file back.";
+    case "pale_text":
+      return "Darken the text or lighten what is behind it: small text needs a contrast of at least 4.5 to 1.";
     case "missing_alt":
       return 'Give each image an alt that says what it shows, or alt="" when it is only decoration.';
     case "setting":

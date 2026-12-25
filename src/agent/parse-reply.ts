@@ -3,7 +3,7 @@ import { PRESS_KEYS, type Action, type Problem } from "../types";
 
 const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("click"), id: z.number().int(), twice: z.boolean().optional().catch(undefined) }),
-  z.object({ type: z.literal("fill"), id: z.number().int(), text: z.string() }),
+  z.object({ type: z.literal("fill"), id: z.number().int(), text: z.string(), more: z.array(z.object({ id: z.number().int(), text: z.string() })).optional() }),
   z.object({ type: z.literal("upload"), id: z.number().int(), file: z.enum(["photo", "document"]).optional() }),
   z.object({ type: z.literal("goto"), path: z.string() }),
   z.object({ type: z.literal("check_email"), to: z.string().optional().catch(undefined) }),
@@ -131,7 +131,7 @@ function readParts(text: string): { reasoning: string; action: unknown } | undef
 }
 
 const ACTION_TYPES = new Set(["click", "fill", "upload", "goto", "check_email", "press", "back", "reload", "screen", "wait", "done"]);
-const ACTION_FIELDS = ["id", "text", "file", "path", "key", "size", "twice", "to", "success", "note", "ease"] as const;
+const ACTION_FIELDS = ["id", "text", "file", "path", "key", "size", "twice", "more", "to", "success", "note", "ease"] as const;
 
 // Escaped, the same mistake parses, with the action as a string holding its JSON. Or the action is
 // flattened into the reply, {"reasoning":"…","action":"click","id":40}: its type as a string, its

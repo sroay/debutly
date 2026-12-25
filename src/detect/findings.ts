@@ -3,6 +3,7 @@ import { COVERED, NOT_BY_KEYBOARD } from "../browser/execute";
 import { SLOW_FOLLOWED_MS } from "../browser/signals";
 import type { BlockedCall } from "../sandbox/outbox";
 import type { Confidence, Finding, FindingKind, InclusionNeed, InteractiveElement, Observation, Problem, Session, Severity, Signal, Step } from "../types";
+import { fillsOf } from "../types";
 import { headline } from "./headline";
 import { unlabeledCriteria } from "./wcag";
 
@@ -27,12 +28,13 @@ const BASE_SEVERITY: Record<FindingKind, Severity> = {
   broken_link: "major",
   broken_image: "minor",
   missing_alt: "minor",
+  pale_text: "minor",
   setting: "minor",
   open_page: "major",
   reported: "minor",
 };
 // What the browser measures, not what an agent made of the page: one measurement is enough.
-export const MEASURED: ReadonlySet<FindingKind> = new Set(["a11y_unlabeled", "covered", "keyboard", "focus_obscured", "reflow", "language", "zoom", "hidden_focus", "live_link", "broken_link", "broken_image", "missing_alt", "setting", "open_page", "dead_control"]);
+export const MEASURED: ReadonlySet<FindingKind> = new Set(["a11y_unlabeled", "covered", "keyboard", "focus_obscured", "reflow", "language", "zoom", "hidden_focus", "live_link", "broken_link", "broken_image", "missing_alt", "pale_text", "setting", "open_page", "dead_control"]);
 /** A page that took this much less time for someone else was probably slow only the first time. */
 const FIRST_TIME_RATIO = 0.4;
 /** Sideways overflow this small is reported, but never raised above minor. */
@@ -43,6 +45,10 @@ const ARABIC_PAGE = 0.5;
 const COVERED_REPEATS = 2;
 /** A page this slow, or one still not in when the agent stopped waiting, is a major finding. */
 const VERY_SLOW_MS = 30_000;
+/** A page that takes this long every single time is reported, if the app's other pages are much quicker. */
+const ALWAYS_SLOW_MS = 3_000;
+const ALWAYS_SLOW_VISITS = 2;
+const ALWAYS_SLOW_RATIO = 3;
 // How an app says it lacks a key or setting. A test environment leaves every secret out on
 // purpose, so there a server error saying this is the environment's doing, not a bug.
 // "No Gemini API key configured. Set GEMINI_API_KEY…" (2026-10-20) names the provider between
@@ -189,7 +195,7 @@ function fromSignal(signal: Signal): Candidate | null {
         detail: signal.detail,
         pagePath,
         severity: signal.severity ?? BASE_SEVERITY[signal.check === "phone_width" ? "reflow" : signal.check],
-        ...(signal.check === "missing_alt" ? { wcag: ["1.1.1"] } : {}),
+        ...(signal.check === "missing_alt" ? { wcag: ["1.1.1"] } : signal.check === "pale_text" ? { wcag: ["1.4.3"] } : {}),
       };
     case "slow_load": {
       const seconds = Math.round(signal.ms / 1000);
@@ -288,6 +294,16 @@ const refusedOnPurpose = (s: Session, step: Step, signal: Signal) =>
 /** The page check reopens addresses that agents made up; the app is right to refuse those. */
 const refusedToCheck = (s: Session, step: Step, signal: Signal) =>
   s.tester === "sweep" && !!step.guessedUrl && signal.kind === "http_error" && [401, 403, 404].includes(signal.status);
+
+/**
+ * A form that came back with something new to read: it refused what was typed and said so, which is
+ * the app at work. Whether it said it well is for the people to note. Not where Arabic was typed:
+ * a form that can't take it is worth a look, however it says so.
+ */
+const explainedRefusal = (step: Step, next: Step | undefined, signal: Signal, typed: ReadonlyMap<string, string>) =>
+  signal.kind === "http_error" && REFUSED_INPUT.has(signal.status) && signal.url === signal.requestUrl && step.action.type !== "goto" &&
+  !!next && next.observation.text !== step.observation.text && next.observation.elements.some((e) => /^(input|textarea|select)$/.test(e.tag)) &&
+  ![...typed].some(([field, text]) => arabicField(field, text));
 
 /** Whether something answered a press: on the page by its next look, or beside it. */
 const answered = (step: Step, next: Step | undefined): boolean =>
@@ -494,7 +510,7 @@ function signalsWithWords(step: Step, next: Step | undefined): Signal[] {
 
 /** The site an agent typed in for its company, which is made up like the company. */
 function typedSite(step: Step): string | undefined {
-  return step.action.type === "fill" ? step.action.text.trim().match(TYPED_SITE)?.[1]?.toLowerCase() : undefined;
+  return fillsOf(step.action).map(({ text }) => text.trim().match(TYPED_SITE)?.[1]?.toLowerCase()).find(Boolean);
 }
 
 /**
@@ -606,6 +622,8 @@ const ARABIC_DIGITS = /[٠-٩۰-۹]/;
 const ARABIC_SCRIPT = /[ء-يٱ-ۓ]/;
 const REFUSED_INPUT = new Set([400, 422]);
 
+type Evidence = Finding["evidence"][number];
+
 interface ArabicField {
   field: string;
   text: string;
@@ -693,11 +711,15 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
 
   // How long each page took, every time someone came to it, by the signature its finding would
   // have. Not on a slow connection: what is quick there on a later visit came from the browser's cache.
-  const loads = new Map<string, number[]>();
-  const timed = (url: string, ms: number, slowNetwork: boolean) => {
+  const loads = new Map<string, { path: string; times: number[]; by: Evidence[] }>();
+  const timed = (url: string, ms: number, slowNetwork: boolean, by: Evidence) => {
     if (slowNetwork) return;
-    const key = slowPageSignature(pathOf(url), false);
-    loads.set(key, [...(loads.get(key) ?? []), ms]);
+    const path = pathOf(url);
+    const key = slowPageSignature(path, false);
+    const page = loads.get(key) ?? { path, times: [], by: [] };
+    page.times.push(ms);
+    page.by.push(by);
+    loads.set(key, page);
   };
   for (const s of sessions) {
     const sweep = s.tester === "sweep";
@@ -723,12 +745,11 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
         typed.clear();
         typedOn = pagePath;
       }
-      if (step.action.type === "fill") {
-        const id = step.action.id;
+      for (const { id, text } of fillsOf(step.action)) {
         const el = step.observation.elements.find((e) => e.id === id);
-        typed.set(el?.ax?.name || el?.name || el?.role || `field ${id}`, step.action.text);
+        typed.set(el?.ax?.name || el?.name || el?.role || `field ${id}`, text);
       }
-      for (const load of loadsOf(step)) timed(load.url, load.ms, s.inclusion === "slow_connection");
+      for (const load of loadsOf(step)) timed(load.url, load.ms, s.inclusion === "slow_connection", { agentId: s.agentId, stepIndex: step.index });
       // The page check looks at a page and presses nothing: its visit says nothing against what an agent ran into.
       if (!sweep) {
         if (!visitors.has(pagePath)) visitors.set(pagePath, new Set());
@@ -736,9 +757,9 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
       }
 
       for (const signal of signals) {
-        if (signal.kind === "slow_load" && !signal.request) timed(signal.url, signal.ms, signal.slowNetwork);
+        if (signal.kind === "slow_load" && !signal.request) timed(signal.url, signal.ms, signal.slowNetwork, { agentId: s.agentId, stepIndex: step.index });
         const causes = environmentCauses(signal, sites, opts);
-        if (guessedMissing(step, signal) || refusedOnPurpose(s, step, signal) || refusedToCheck(s, step, signal)) continue;
+        if (guessedMissing(step, signal) || refusedOnPurpose(s, step, signal) || refusedToCheck(s, step, signal) || explainedRefusal(step, next, signal, typed)) continue;
         const c = fromSignal(signal);
         if (!c) continue;
         record(c, s.agentId, step.index);
@@ -938,6 +959,19 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     return confidence === "low" && f.hitBy.some((id) => testers.has(id)) ? "medium" : confidence;
   };
 
+  // Slow at every visit, whoever came: the page is, not the server waking up. Under the limit for a
+  // single visit, a page that took 4.3 s seven times out of seven went unmentioned (2026-12-25).
+  const quickestOf = [...loads].map(([key, l]) => ({ key, ...l, quickest: Math.min(...l.times) }));
+  for (const { key, path, times, by, quickest } of quickestOf) {
+    if (found.has(key) || times.length < ALWAYS_SLOW_VISITS || quickest < ALWAYS_SLOW_MS) continue;
+    const others = quickestOf.filter((l) => l.key !== key).map((l) => l.quickest).sort((a, b) => a - b);
+    const usual = others[Math.floor((others.length - 1) / 2)];
+    if (usual === undefined || quickest < usual * ALWAYS_SLOW_RATIO) continue;
+    const secs = (ms: number) => (ms / 1000).toFixed(1);
+    const slow = { signature: key, kind: "slow_load" as const, title: `${path} takes ${secs(quickest)} s to load, every time`, detail: `Opened ${times.length} times, it never came in under ${secs(quickest)} s, while most of the app's pages came in ${secs(usual)} s or less. Make it quicker, or show at once that it is working.`, pagePath: path, severity: BASE_SEVERITY.slow_load };
+    for (const { agentId, stepIndex } of by) record(slow, agentId, stepIndex);
+  }
+
   const needOf = new Map<string, InclusionNeed | undefined>(sessions.map((s) => [s.agentId, s.inclusion]));
   const findings = [...found.values()].map((f) => {
     const pageVisitors = new Set([...(visitors.get(f.pagePath) ?? []), ...f.hitBy]).size;
@@ -949,7 +983,7 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     const arabic = arabicInput.get(f.signature);
     const detail = arabic ? f.detail + arabicInputNote([...arabic.values()][0], arabic.size, f.hitBy.length) : f.detail;
     if (f.kind === "slow_load" && !f.signature.startsWith("slow:answer:")) {
-      const times = loads.get(f.signature) ?? [];
+      const times = loads.get(f.signature)?.times ?? [];
       const quickest = Math.min(...times);
       const slowest = Math.max(...times);
       if (quickest < slowest * FIRST_TIME_RATIO && quickest < SLOW_FOLLOWED_MS) {

@@ -69,7 +69,7 @@ function stateOf(e: InteractiveElement, behindOpenLayer = false): string {
     e.checked === undefined ? "" : e.checked ? "checked" : "not checked",
     e.expanded === undefined ? "" : e.expanded ? "open" : "closed",
     e.filled ? "filled in" : "",
-    !e.options && e.value ? `holds "${e.value}"` : "",
+    !e.options && e.value ? `holds "${e.value}"${e.valueCut ? ` and ${e.valueCut} more characters` : ""}` : "",
   ].filter(Boolean);
   return states.length ? ` (${states.join(", ")})` : "";
 }
@@ -94,7 +94,7 @@ Interactive elements:
 ${elements}
 
 Visible text:
-${obs.text}
+${obs.text}${obs.textCut ? `\n(The page goes on: ${obs.textCut} more characters, left out here.)` : ""}
 
 Your actions so far:
 ${past}

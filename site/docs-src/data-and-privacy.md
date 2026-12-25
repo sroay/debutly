@@ -38,7 +38,7 @@ With an OpenRouter key, Debutly asks OpenRouter to route every request only to p
 
 ## Keep real data out
 
-Whatever is on a page the agents visit goes to the model provider and into screenshots. So:
+Whatever is on a page the agents visit goes to the model provider and into screenshots. The emails your app sends them and the start of text files they download (a CSV export, for example) go to the model provider too, and the start of the file is kept with the run. So:
 
 - **Never point Debutly at production**, or at a copy holding real customers' data. Seed the test copy with made-up data.
 - **Give the test copy test keys only**, so nothing it does reaches a real payment, email or AI account.

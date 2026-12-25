@@ -56,10 +56,20 @@ export type CustomerUnit =
 export const PRESS_KEYS = ["Escape", "Enter", "Space", "Tab", "ArrowDown", "ArrowUp"] as const;
 export type PressKey = (typeof PRESS_KEYS)[number];
 
+/** What goes into one field. */
+export interface Fill {
+  id: number;
+  text: string;
+}
+
+/** Every field an action fills in, in order; none when it isn't a fill. */
+export const fillsOf = (action: Action): Fill[] => (action.type === "fill" ? [{ id: action.id, text: action.text }, ...(action.more ?? [])] : []);
+
 export type Action =
   // twice: pressed again at once, as an impatient person does.
   | { type: "click"; id: number; twice?: boolean }
-  | { type: "fill"; id: number; text: string }
+  // more: the rest of the form, filled in on the same turn. A tester's steps went on typing (2026-12-25).
+  | { type: "fill"; id: number; text: string; more?: Fill[] }
   // file: which sample to attach (a photo, or a document such as a CV); by default what the field accepts.
   | { type: "upload"; id: number; file?: "photo" | "document" }
   | { type: "goto"; path: string }
@@ -81,7 +91,7 @@ export interface Problem {
 }
 
 /** What the page check looks at that no agent would notice, or only by luck. */
-export type PageCheck = "broken_link" | "broken_image" | "missing_alt" | "setting" | "open_page" | "phone_width" | "covered";
+export type PageCheck = "broken_link" | "broken_image" | "missing_alt" | "pale_text" | "setting" | "open_page" | "phone_width" | "covered";
 
 export type Signal =
   | { kind: "console_error"; message: string; url: string }
@@ -103,7 +113,8 @@ export type Signal =
   // Found by the page check. subject names the thing (a link's address, a setting), and with the check makes it one finding.
   | { kind: "check"; check: PageCheck; url: string; subject: string; title: string; detail: string; severity?: Severity }
   // A file the page handed over (a report, an export): the page itself often doesn't change.
-  | { kind: "download"; filename: string; url: string };
+  // text: how it begins, when it is text (a CSV), and its lines.
+  | { kind: "download"; filename: string; url: string; text?: string; lines?: number };
 
 /** What the browser tells assistive technology about an element. hidden: left out of the tree (e.g. aria-hidden). */
 export interface AccessibleName {
@@ -123,6 +134,8 @@ export interface InteractiveElement {
   tag: string;
   /** What a field holds: a native select's chosen option, or a text field's text (never a password's). */
   value?: string;
+  /** How many characters more a text field holds than `value` shows. */
+  valueCut?: number;
   /** A native select's options, by label. */
   options?: string[];
   /** A password field with something typed in it. */
@@ -154,6 +167,8 @@ export interface Observation {
   title: string;
   elements: InteractiveElement[];
   text: string;
+  /** How many characters more the page has than `text` shows. */
+  textCut?: number;
   /** The page's lang attribute ("" when missing), its text direction, and the share of its letters that are Arabic. */
   lang?: string;
   dir?: string;
@@ -260,6 +275,7 @@ export type FindingKind =
   | "broken_link"
   | "broken_image"
   | "missing_alt"
+  | "pale_text"
   | "setting"
   | "open_page"
   | "reported";

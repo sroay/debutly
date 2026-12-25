@@ -1,5 +1,5 @@
 import type { Dialog, Locator, Page } from "playwright";
-import type { Action, ActionResult, InteractiveElement, Observation } from "../types";
+import { fillsOf, type Action, type ActionResult, type InteractiveElement, type Observation } from "../types";
 import { OPEN_LAYER_SCRIPT } from "./observe";
 import { sampleFiles, sampleFor, type SampleKind } from "./samples";
 
@@ -549,6 +549,22 @@ function watchOutside(page: Page): { seen: () => boolean; stop: () => void } {
   };
 }
 
+/** Fills a form in field by field, and stops at the first that won't take it. */
+async function fillAll(page: Page, action: Extract<Action, { type: "fill" }>, obs: Observation, origin: string, allowUrl: (href: string) => boolean, opts: ExecuteOptions): Promise<ActionResult> {
+  const all: ActionResult = {};
+  const fills = fillsOf(action);
+  for (const [i, { id, text }] of fills.entries()) {
+    const { error, blocked, ...rest } = await execute(page, { type: "fill", id, text }, obs, origin, allowUrl, opts);
+    Object.assign(all, rest);
+    const failed = error ?? blocked;
+    if (failed === undefined) continue;
+    const name = obs.elements.find((e) => e.id === id)?.name;
+    const left = fills.length - i - 1;
+    return { ...all, [error === undefined ? "blocked" : "error"]: `${name ? `"${name}": ` : ""}${failed}${left ? ` (${left} more field${left === 1 ? "" : "s"} not filled in)` : ""}` };
+  }
+  return all;
+}
+
 export async function execute(
   page: Page,
   action: Action,
@@ -558,6 +574,7 @@ export async function execute(
   allowUrl: (href: string) => boolean = () => false,
   opts: ExecuteOptions = {},
 ): Promise<ActionResult> {
+  if (action.type === "fill" && action.more?.length) return fillAll(page, action, obs, origin, allowUrl, opts);
   const result: ActionResult = {};
   const allowed = onLocalTestApp(page, origin);
   await page.evaluate(LISTEN_INVALID).catch(() => {});

@@ -138,14 +138,18 @@ export const SCAN_SCRIPT = `(() => {
     if (isSelect) {
       const chosen = el.selectedOptions[0];
       item.value = chosen ? chosen.label.slice(0, 80) : '';
-      item.options = Array.from(el.options).slice(0, 30).map((o) => o.label.slice(0, 60));
+      item.options = Array.from(el.options).slice(0, 30).map((o) => o.label.slice(0, 120));
     }
     // What a person sees of a control's state: what a field holds (a password only as filled),
     // whether it can be edited, whether a box is ticked and whether a menu is open.
     const textField = tag === 'textarea' || (tag === 'input' && !['checkbox', 'radio', 'file', 'submit', 'button', 'reset', 'image', 'range', 'color'].includes(el.type));
     if (textField && el.value) {
       if (el.type === 'password') item.filled = true;
-      else item.value = el.value.slice(0, 60);
+      else {
+        // Cut without a word, a tester took it for the app's own limit (2026-12-25).
+        item.value = el.value.slice(0, 200);
+        if (el.value.length > 200) item.valueCut = el.value.length - 200;
+      }
     }
     if (textField && el.readOnly) item.readOnly = true;
     const ariaChecked = el.getAttribute('aria-checked');

@@ -24,6 +24,8 @@ const MAX_REPLY_ATTEMPTS = 3;
 /** Steps a session may wait for want of an action in the reply, before that is an engine error. */
 const MAX_NO_ACTION_WAITS = 3;
 const LINKS_PER_EMAIL = 3;
+/** How much of the newest email is read out; older ones by their subject. It stays in what the agent has done so far. */
+const EMAIL_TEXT_CHARS = 700;
 /** How long the first page may take to arrive; a slow-connection agent needs more than 30 s. */
 const FIRST_LOAD_MS = 90_000;
 /** A first page slower than this is reported. */
@@ -69,9 +71,11 @@ export interface RunSessionOptions {
 /** The inbox as the agent reads it, each link numbered ("email link 2") so it can be opened without retyping it. */
 export function describeInbox(messages: EmailMessage[], numberOf: (link: string) => number): string {
   if (!messages.length) return "checked email → no emails yet";
-  const items = messages.map((m) => {
+  const items = messages.map((m, i) => {
     const links = m.links.slice(0, LINKS_PER_EMAIL).map((l) => `[email link ${numberOf(l)}] ${l}`);
-    return `"${m.subject}"${links.length ? ` links: ${links.join(" ")}` : ""}`;
+    // Links are listed apart, by number.
+    const words = i === 0 ? (m.text ?? "").replace(/https?:\/\/\S+/g, "(link)").replace(/\s+/g, " ").trim() : "";
+    return `"${m.subject}"${words ? ` which says: "${words.slice(0, EMAIL_TEXT_CHARS)}${words.length > EMAIL_TEXT_CHARS ? "…" : ""}"` : ""}${links.length ? ` links: ${links.join(" ")}` : ""}`;
   });
   return `checked email → ${messages.length} email${messages.length === 1 ? "" : "s"}: ${items.join("; ")}`;
 }

@@ -7,7 +7,7 @@ import { atSize, overflow } from "../browser/reflow";
 import { settle } from "../browser/settle";
 import { SignalCollector } from "../browser/signals";
 import type { BrowserState } from "../persona/inclusion";
-import type { Observation, Persona, Session, Step } from "../types";
+import { fillsOf, type Observation, type Persona, type Session, type Step } from "../types";
 import { checksOf, isSessionCookie, pageFacts, saysNotFound, settingChecks, showsTheSame, type Check } from "./checks";
 import { coveredControl } from "./covered";
 import { onlyShows, safeForStranger, signsOut, workspaceIn, worksOnce } from "./links";
@@ -106,12 +106,13 @@ export function shownToStranger(page: Observation, sessions: Session[], { origin
   for (const { steps } of typedTells ? sessions : []) {
     const signedIn = steps.findIndex((s) => inside(s.observation));
     for (const [i, { action, observation }] of steps.entries()) {
-      if (action.type !== "fill") continue;
-      const text = action.text.trim();
-      const record = signedIn >= 0 && i >= signedIn && isRecordText(text) && !at(observation, publicPages) && !maySearch(observation, action.id);
-      if (!(record || EMAIL.test(text)) || !page.text.includes(text) || steps.slice(i + 1).some((s) => asksFor(s.observation.url, text))) continue;
-      // Not its own when the app had shown it before, as a demo account's address.
-      if (!steps.slice(0, i + 1).some((s) => s.observation.text.includes(text))) return `It shows a stranger "${text.slice(0, 60)}", which an agent had typed in`;
+      for (const fill of fillsOf(action)) {
+        const text = fill.text.trim();
+        const record = signedIn >= 0 && i >= signedIn && isRecordText(text) && !at(observation, publicPages) && !maySearch(observation, fill.id);
+        if (!(record || EMAIL.test(text)) || !page.text.includes(text) || steps.slice(i + 1).some((s) => asksFor(s.observation.url, text))) continue;
+        // Not its own when the app had shown it before, as a demo account's address.
+        if (!steps.slice(0, i + 1).some((s) => s.observation.text.includes(text))) return `It shows a stranger "${text.slice(0, 60)}", which an agent had typed in`;
+      }
     }
   }
   const out = signOutTells && !dataRefused ? signOutOn(page) : undefined;

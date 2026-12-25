@@ -97,7 +97,7 @@ export function describeEffect(action: Action, before: Observation, after: Obser
   if (slow?.kind === "slow_load") parts.push(slow.finished ? `it took ${Math.round(slow.ms / 1000)} seconds` : `still nothing after ${Math.round(slow.ms / 1000)} seconds`);
   if (signals.some((s) => s.kind === "live_link")) parts.push("that link leaves the test copy for the live site, so you were brought back");
 
-  for (const s of signals) if (s.kind === "download") parts.push(`a file downloaded: ${s.filename}`);
+  for (const s of signals) if (s.kind === "download") parts.push(`a file downloaded: ${s.filename}${s.text ? ` (${s.lines} line${s.lines === 1 ? "" : "s"}), which begins:\n${s.text}\n` : ""}`);
 
   for (const s of signals) if (s.kind === "dialog") parts.push(`a ${s.dialogType} dialog said "${s.message}" (answered OK)`);
   if (signals.some((s) => s.kind === "page_error")) parts.push("a JavaScript error occurred");

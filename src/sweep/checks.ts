@@ -11,7 +11,12 @@ export interface PageFacts {
   words: number;
   /** A form that would send a password in the address bar. */
   passwordInUrl: boolean;
+  /** Text hard to tell from what is behind it, one for each pair of colours, with the contrast between them. */
+  pale: { text: string; ratio: number; color: string; behind: string }[];
 }
+
+/** Too little for text of any size; between this and 4.5 it depends on the size, and is left alone. */
+const PALE_RATIO = 3;
 
 // A string, like SCAN_SCRIPT: tsx injects helpers into functions the page lacks.
 const FACTS_SCRIPT = `(() => {
@@ -28,13 +33,64 @@ const FACTS_SCRIPT = `(() => {
     try { id = decodeURIComponent(id); } catch {}
     return !document.getElementById(id) && !document.getElementsByName(id).length;
   }).slice(0, 20).map((a) => ({ text: name(a), href: a.hash }));
+  // Only where both colours are plain to read: a picture, a gradient, see-through or blended layers, or
+  // text laid over something else may look different from what the styles say.
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const seen = new Map();
+  const rgba = (css) => {
+    if (!seen.has(css)) {
+      pen.clearRect(0, 0, 1, 1);
+      pen.fillStyle = '#000';
+      pen.fillStyle = css;
+      pen.fillRect(0, 0, 1, 1);
+      seen.set(css, [...pen.getImageData(0, 0, 1, 1).data]);
+    }
+    return seen.get(css);
+  };
+  const light = (c) => {
+    const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const hex = (c) => '#' + c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+  const behindOf = (el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (+s.opacity < 1 || s.filter !== 'none' || s.mixBlendMode !== 'normal' || s.backgroundImage !== 'none' || s.textShadow !== 'none') return null;
+      const bg = rgba(s.backgroundColor);
+      if (bg[3] === 255) return bg;
+      if (bg[3] > 0 || s.position === 'absolute' || s.position === 'fixed' || s.position === 'sticky' || s.transform !== 'none') return null;
+    }
+    return /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? null : [255, 255, 255, 255];
+  };
+  const pale = new Map();
+  const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n = 0; n < 3000 && walker.nextNode(); n++) {
+    const words = walker.currentNode.data.replace(/\\s+/g, ' ').trim();
+    const el = walker.currentNode.parentElement;
+    if (!el || (words.match(/\\p{L}/gu) || []).length < 4 || el.closest('script, style, noscript, template, svg, option, [disabled], [aria-disabled="true"], [aria-hidden="true"], [inert]') || !shown(el)) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width < 4 || box.height < 4) continue;
+    const label = el.closest('label');
+    if (label && label.control && label.control.disabled) continue;
+    const s = getComputedStyle(el);
+    const ink = rgba(s.webkitTextFillColor || s.color);
+    if (!ink[3]) continue;
+    const bg = behindOf(el);
+    if (!bg) continue;
+    const alpha = ink[3] / 255;
+    const drawn = [0, 1, 2].map((i) => ink[i] * alpha + bg[i] * (1 - alpha));
+    const [hi, lo] = [light(drawn), light(bg.slice(0, 3))].sort((a, b) => b - a);
+    const ratio = (hi + 0.05) / (lo + 0.05);
+    const key = hex(drawn) + hex(bg);
+    if (ratio < 3 && !pale.has(key)) pale.set(key, { text: words.slice(0, 80), ratio: Math.round(ratio * 10) / 10, color: hex(drawn), behind: hex(bg) });
+  }
   const h = document.querySelector('h1, h2');
   // React gives a form handled by a function a "javascript:" address, which sends nothing.
   const sends = (f) => {
     try { return /^https?:$/.test(new URL(f.getAttribute('action'), document.baseURI).protocol); } catch { return false; }
   };
   const passwordInUrl = [...document.forms].some((f) => f.method === 'get' && f.hasAttribute('action') && sends(f) && f.querySelector('input[type="password"][name]'));
-  return { images, lostAnchors, heading: h ? name(h) : '', words: ((document.body && document.body.innerText) || '').split(/\\s+/).filter(Boolean).length, passwordInUrl };
+  return { images, lostAnchors, heading: h ? name(h) : '', words: ((document.body && document.body.innerText) || '').split(/\\s+/).filter(Boolean).length, passwordInUrl, pale: [...pale.values()].slice(0, 20) };
 })()`;
 
 export const pageFacts = (page: Page) => page.evaluate(FACTS_SCRIPT) as Promise<PageFacts>;
@@ -55,6 +111,10 @@ export function checksOf(facts: PageFacts, url: string, path: string): Check[] {
   }
   for (const a of facts.lostAnchors) {
     out.push({ kind: "check", check: "broken_link", url, subject: `${path}${a.href}`, title: `The link "${a.text || a.href}" on ${path} goes nowhere`, detail: `It points at ${a.href}, and nothing on the page has that id, so pressing it does nothing.`, severity: "minor" });
+  }
+  for (const p of facts.pale) {
+    // One colour on another is one fault, however many pages show it.
+    out.push({ kind: "check", check: "pale_text", url, subject: `${p.color} on ${p.behind}`, title: `Text on ${path} is too pale to read easily: "${p.text}"`, detail: `It is ${p.color} on ${p.behind}, a contrast of ${p.ratio} to 1. Small text needs at least 4.5 to 1, and even large text ${PALE_RATIO}. People with weak sight, or outdoors on a phone, can't read it. Other text in these colours has the same problem.` });
   }
   if (facts.passwordInUrl) {
     out.push({ kind: "check", check: "setting", url, subject: "password-get", title: `The form on ${path} would put the password in the address`, detail: `Its method is GET, so if its script doesn't run, the password lands in the address bar, the browser's history and the server's logs. Use method="post".`, severity: "major" });

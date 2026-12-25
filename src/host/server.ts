@@ -257,6 +257,7 @@ export function hostServer(deps: ServerDeps): { server: McpServer; close: () => 
             size: z.enum(["phone", "desktop"]).optional().describe("screen: which size. For testers."),
             to: z.string().optional().describe("check_email: a second address of this tester's own, with +2 before the @."),
             text: z.string().optional().describe("fill: what to type, or the option to choose."),
+            more: z.array(z.object({ id: z.number().int(), text: z.string() })).optional().describe("fill: the other fields of the form, filled in on the same turn. For testers."),
             file: z.enum(["photo", "document"]).optional().describe("upload: which sample file."),
             path: z.string().optional().describe('goto: a path on the site, or "email link 1".'),
             key: z.enum(PRESS_KEYS).optional().describe("press: the key."),

@@ -1,18 +1,20 @@
-import type { Action, Observation } from "../types";
+import { fillsOf, type Action, type Fill, type Observation } from "../types";
 
 export function describeAction(action: Action, obs: Observation): string {
   const target = (id: number) => {
     const el = obs.elements.find((e) => e.id === id);
     return el ? `${el.role} "${el.name}"` : `element #${id}`;
   };
+  const filled = ({ id, text }: Fill) => {
+    const el = obs.elements.find((e) => e.id === id);
+    const picks = el && (el.tag === "select" || (el.role === "combobox" && el.tag !== "input" && el.tag !== "textarea"));
+    return picks ? `chose "${text}" in ${target(id)}` : `typed "${text}" into ${target(id)}`;
+  };
   switch (action.type) {
     case "click":
       return `${action.twice ? "double-clicked" : "clicked"} ${target(action.id)}`;
-    case "fill": {
-      const el = obs.elements.find((e) => e.id === action.id);
-      const picks = el && (el.tag === "select" || (el.role === "combobox" && el.tag !== "input" && el.tag !== "textarea"));
-      return picks ? `chose "${action.text}" in ${target(action.id)}` : `typed "${action.text}" into ${target(action.id)}`;
-    }
+    case "fill":
+      return fillsOf(action).map(filled).join("; ");
     case "upload":
       return `uploaded the sample ${action.file ?? "file"} with ${target(action.id)}`;
     case "goto":

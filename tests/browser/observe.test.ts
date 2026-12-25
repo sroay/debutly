@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chromium, type Browser, type Page } from "playwright";
 import { startFixture, type RunningFixture } from "../../fixture/server";
+import { buildStepMessage } from "../../src/agent/prompt";
 import { observe } from "../../src/browser/observe";
 
 let fx: RunningFixture;
@@ -244,4 +245,19 @@ it("finds controls hidden from screen readers that Tab still reaches, and not wh
   // A modal hides the page behind it on purpose.
   await page.setContent(`<div aria-hidden="true"><a href="/a">Dashboard</a></div><div role="dialog" aria-modal="true" aria-label="Welcome"><button>Skip</button></div>`);
   expect(await findingsFor()).toEqual([]);
+});
+
+it("says when it shows only the start of a field or of a page, so nobody takes it for the app's own limit (2026-12-25)", async () => {
+  const page = await browser.newPage();
+  const name = "The Saint Bartholomew Community Tool and Toy Lending Library of Upper Wibbleswick-on-Sea";
+  await page.setContent(`<label>Name <input value="${name}"></label><label>Notes <textarea>${"n".repeat(230)}</textarea></label><p>${"word ".repeat(100)}</p>`);
+  const obs = await observe(page, 300);
+  expect(obs.elements.map((e) => [e.value?.length, e.valueCut])).toEqual([[name.length, undefined], [200, 30]]);
+  expect(obs.text).toHaveLength(300);
+  expect(obs.textCut).toBeGreaterThan(150);
+  const message = buildStepMessage(obs, []);
+  expect(message).toContain(`holds "${name}"`);
+  expect(message).toContain("and 30 more characters");
+  expect(message).toMatch(/\(The page goes on: \d+ more characters, left out here\.\)/);
+  await page.close();
 });

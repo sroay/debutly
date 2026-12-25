@@ -1,4 +1,5 @@
-import type { Page, Request, Response } from "playwright";
+import { readFile, stat } from "node:fs/promises";
+import type { Download, Page, Request, Response } from "playwright";
 import type { Signal } from "../types";
 
 const BODY_CHARS = 500;
@@ -9,6 +10,10 @@ const REPLY_MAX_BYTES = 256 * 1024;
 /** Requests the app makes itself, whose JSON reply is how it tells the page what happened. */
 const APP_REQUESTS = new Set(["fetch", "xhr"]);
 const MESSAGE_CHARS = 200;
+/** Downloads a person would open and read as text, and how much of the start is read out. */
+const TEXT_FILE = /\.(csv|tsv|txt|json|md|ics|vcf|xml)$/i;
+const FILE_MAX_BYTES = 2 * 1024 * 1024;
+const FILE_CHARS = 600;
 
 /** A page, or an answer the page was waiting for, slower than this after a click is reported. */
 export const SLOW_FOLLOWED_MS = 5_000;
@@ -56,6 +61,14 @@ export function apiErrorIn(body: string): string | undefined {
 }
 
 const addressOf = (url: string) => url.split(/[?#]/)[0];
+
+/** How a downloaded file begins, and its lines: whether an export holds what was asked for is in the file, not on the page. */
+async function readStart(download: Download): Promise<{ text: string; lines: number } | undefined> {
+  const path = await download.path();
+  if ((await stat(path)).size > FILE_MAX_BYTES) return undefined;
+  const all = (await readFile(path, "utf8")).replace(/^\uFEFF/, "").trimEnd();
+  return { text: all.length > FILE_CHARS ? `${all.slice(0, FILE_CHARS)}…` : all, lines: all ? all.split(/\r?\n/).length : 0 };
+}
 
 export class SignalCollector {
   private buffer: Signal[] = [];
@@ -111,7 +124,14 @@ export class SignalCollector {
     // Generating a report often only downloads a file; without this the agent saw "nothing
     // visibly changed" and concluded the button was broken.
     page.on("download", (download) => {
-      this.buffer.push({ kind: "download", filename: download.suggestedFilename(), url: page.url() });
+      const signal: Signal = { kind: "download", filename: download.suggestedFilename(), url: page.url() };
+      this.buffer.push(signal);
+      if (!TEXT_FILE.test(signal.filename)) return;
+      const read = readStart(download)
+        .then((file) => void Object.assign(signal, file))
+        .catch(() => {}) // it was cancelled, or the browser runs on another machine
+        .finally(() => this.reading.delete(read));
+      this.reading.add(read);
     });
     // Playwright dismisses dialogs by default, so every confirm() would read as Cancel. Answer OK,
     // as a person going along with the app would, and let the agent know what it asked.

@@ -26,8 +26,10 @@ export const CHARTERS: Record<TesterArea, Charter> = {
     covers: "forms and saving",
     brief: `Your area: every form, and whether what is saved is really saved.
 - Fill each form in properly once and save it. Then open the record again, reload, and compare every field with what you typed: one that was lost or changed is a bug.
+- Type amounts and dates as people write them (1,250 or 12.50, spaces around an email address): refused, or saved as what was meant?
 - Then try what people get wrong: leave required fields empty, a wrong email address, a password that is too short, two passwords that differ, letters in a number field, zero, a negative number, a very long text, spaces only, an end before a start, a date in the past. The form should refuse it, say which field and why, and keep the rest of what was typed.
-- Edit a record: change every field at once, save, open it again and compare each one; often just one is lost. Cancel an edit, and delete one.
+- Edit a record: change every field at once, save, open it again and compare each one; often just one is lost. Cancel an edit.
+- Delete one of every kind of thing the app keeps, not just one: each should ask first, and say what goes with it.
 - Press the save button twice fast ("twice": true), then check whether two were made.
 - Pay with 4242 4242 4242 4242, and press the pay button twice fast too: one order, charged once? 4000 0000 0000 0002 is declined.`,
   },
@@ -35,10 +37,10 @@ export const CHARTERS: Record<TesterArea, Charter> = {
     name: "Account tester",
     covers: "accounts and access",
     brief: `Your area: accounts, and who may see what.
-- Sign up, confirm by email if asked, sign out, sign in. Try the wrong password, an email that has no account, and signing up again with an email that has one.
+- Sign up, confirm by email if asked, sign out, sign in, once with your address in other capitals (phones write the first letter large). Try the wrong password, an email that has no account, and signing up again with an email that has one.
 - Forgotten password, all the way: the new one should work and the old one not. Use an emailed link a second time: it should be refused, in words a person understands.
 - Make something of your own, note its address (the URL), and sign out. Then open that address and the other private ones again: signed out you should see none of it.
-- Make a second account and open the first one's addresses with it: it should not see or change the other's things. Try the next number, or another id, in an address that has one.
+- Make a second account and open the first one's addresses with it: it should not see or change the other's things. Try the next number, or another id, in an address that has one, and each page under it too: print, download, edit.
 - If the product has invites, invite your second address, accept by its email, and as that person open the owner's addresses (members, billing), above all those missing from their menu. Check your plan's limits.
 - Change account settings, and check that they hold after signing out and in.`,
   },
@@ -51,7 +53,8 @@ export const CHARTERS: Record<TesterArea, Charter> = {
 - Work every sum out yourself: prices, tax, discounts, monthly against yearly, totals, remaining places, percentages. Compare the same number wherever it is shown.
 - Go up to each limit and one past it (places, seats, the plan's allowance). It should be held to, and explained.
 - Change or delete something and check every place that shows it: the list, the dashboard, the totals.
-- Exports and dates: is everything in the file's page or message as promised, and is each date the day you chose?`,
+- Emails: read each one the app sends you. Every name, amount and date in it should be the one on the page.
+- Exports: choose a filter or a short period first, download, and compare the file with the page. Is each date the day you chose?`,
   },
   design: {
     name: "Design tester",
@@ -141,6 +144,7 @@ ${focus ? `What the team asked for: ${focus}\nTest that first, then the rest of 
 How to work:
 - Do what a user of the app has to do first (sign up, set up) quickly, then get on with your area. If there are other testers, they have the other areas.
 - In your area, start with one full round of the app's main thing (make, open, edit, delete), then paying, then a second person's access. Try a phone's screen by the middle of your steps.
+- Fill in a whole form in one turn with "more", unless you are checking a single field: it saves your steps for testing.
 - Before each step, know what should happen. After it, compare with what the page shows, word for word and number for number.
 - The moment something is wrong, say so in "problem" with that turn, and go on testing. "what": what happened, with the exact words, numbers and names on the page. "expected": what should have happened. "severity": ${SEVERITIES}.
 - Report only what you saw. If it could be your own slip, do it once more first. Report each problem once.
@@ -153,7 +157,8 @@ For a second account, put +2 before the @ of your address; to read its mail, {"t
 Use test data only: card number 4242 4242 4242 4242. Never enter real personal or payment data.`;
 }
 
-export const TESTER_ACTIONS = `{"type":"click","id":number,"twice":true}  (press it twice, fast)
+export const TESTER_ACTIONS = `{"type":"fill","id":number,"text":string,"more":[{"id":number,"text":string}]}  (fill in several fields in one turn; use it for every form)
+{"type":"click","id":number,"twice":true}  (press it twice, fast)
 {"type":"screen","size":"phone"|"desktop"}  (change the size of the screen)
 `;
 

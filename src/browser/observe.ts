@@ -84,13 +84,13 @@ export async function observe(page: Page, textChars = TEXT_CHARS): Promise<Obser
     if (ax) el.ax = ax;
   }
   // Line by line, as it reads on screen, so what changed after an action can be told line by line.
-  const text = (await page.locator("body").innerText())
+  const all = (await page.locator("body").innerText())
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter(Boolean)
-    .join("\n")
-    .slice(0, textChars);
+    .join("\n");
+  const text = all.slice(0, textChars);
   const language = (await page.evaluate(LANGUAGE_SCRIPT)) as Pick<Observation, "lang" | "dir" | "arabicShare" | "zoomBlocked">;
   const openLayer = (await page.evaluate(OPEN_LAYER_SCRIPT)) as string;
-  return { url: page.url(), title: await page.title(), elements, text, ...language, ...(openLayer ? { openLayer } : {}) };
+  return { url: page.url(), title: await page.title(), elements, text, ...(all.length > text.length ? { textCut: all.length - text.length } : {}), ...language, ...(openLayer ? { openLayer } : {}) };
 }

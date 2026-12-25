@@ -49,6 +49,7 @@ const nameOf = (e: InteractiveElement, screenReader: boolean) => (screenReader &
  */
 export function saidOtherControl(reasoning: string, action: Action, obs: Observation, screenReader = false): string[] | undefined {
   if (action.type !== "click" && action.type !== "fill") return undefined;
+  if (action.type === "fill" && action.more?.length) return undefined; // it speaks of the whole form
   const chosen = obs.elements.find((e) => e.id === action.id);
   if (!chosen) return undefined;
   const chosenName = nameOf(chosen, screenReader);

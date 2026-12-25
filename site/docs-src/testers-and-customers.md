@@ -51,11 +51,11 @@ Some customers use a phone, and the first few have an access need (`"inclusion":
 
 Anything else is taken as your own words: `"security"`, `"the Arabic version"`, `"what happens when someone cancels"`. Those testers see pictures of the pages too.
 
-Given a number, testers share the areas. With two, one takes `function` and one takes `design`. With five, each has one area. A tester with more areas gets more steps.
+Given a number, testers share the areas. With two, one takes `function` and one takes `design`. With five, each has one area. A tester with more areas gets more steps, and fills in a whole form in one of them. Testers read the emails your app sends them and the start of text files they download, such as a CSV export.
 
 ## The page check
 
-After the testers, Debutly opens every page they found, without any AI, signed out and signed in. It measures loading times, follows links, and looks for missing images, images without a description, pages too wide for a phone, buttons and fields hidden behind another bar on a phone (a Save button under the tab bar), cookies and headers that are set wrong, and private pages that open for a stranger. With `--queue` it runs on the machine that started the run, once the workers are done. It only opens pages: it never submits a form, it leaves alone links that look as if they sign out, delete or change something, and it says how many it left.
+After the testers, Debutly opens every page they found, without any AI, signed out and signed in. It measures loading times, follows links, and looks for missing images, images without a description, text too pale to read, pages too wide for a phone, buttons and fields hidden behind another bar on a phone (a Save button under the tab bar), cookies and headers that are set wrong, and private pages that open for a stranger. With `--queue` it runs on the machine that started the run, once the workers are done. It only opens pages: it never submits a form, it leaves alone links that look as if they sign out, delete or change something, and it says how many it left.
 
 Signed in, it uses one agent's session and opens only pages of that agent's account, so another account's pages don't come up as errors. A page counts as open to strangers only when it shows someone who isn't signed in something an agent typed in, or a button or link to sign out. A private page that shows neither is not reported, so check who may see what yourself, or send a tester for `accounts`.
 

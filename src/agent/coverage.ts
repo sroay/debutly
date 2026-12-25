@@ -1,4 +1,4 @@
-import type { Action, InteractiveElement, Observation } from "../types";
+import { fillsOf, type Action, type InteractiveElement, type Observation } from "../types";
 import { pageKind } from "./progress";
 
 const MAX_CONTROLS = 12;
@@ -47,6 +47,10 @@ export class Coverage {
     const to = linkedPage(action.type === "goto" ? action.path : el?.href);
     if (to) this.asked.add(pageKind(to));
     if (el) this.page(pathOf(obs.url)).tried.add(labelOf(el));
+    for (const { id } of fillsOf(action)) {
+      const field = obs.elements.find((e) => e.id === id);
+      if (field) this.page(pathOf(obs.url)).tried.add(labelOf(field));
+    }
   }
 
   private page(path: string): PageCover {

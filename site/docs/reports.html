@@ -180,6 +180,10 @@
 <td>An image has no <code>alt</code>, so a screen reader can&#39;t say what it shows.</td>
 </tr>
 <tr>
+<td>Pale text</td>
+<td>The page check measured text at less than 3 to 1 against what is behind it, too little for text of any size. Each pair of colours is listed once. Text over pictures, gradients or see-through layers isn&#39;t judged.</td>
+</tr>
+<tr>
 <td>Setting</td>
 <td>Something in how the app is set up: a sign-in cookie that scripts can read, missing security headers, a missing page that answers 200, or an error page that shows the server&#39;s code. A test copy often differs from the live site here, so check both.</td>
 </tr>
@@ -189,7 +193,7 @@
 </tr>
 <tr>
 <td>HTTP error</td>
-<td>A request returned 4xx or 5xx. 404s at addresses an agent made up itself are left out, and so are 401s and 403s the page check gets there. So are refusals (4xx) that testers get, as they send wrong input on purpose, except a link or button that leads to a missing page.</td>
+<td>A request returned 4xx or 5xx. 404s at addresses an agent made up itself are left out, and so are 401s and 403s the page check gets there. So are refusals (4xx) that testers get, as they send wrong input on purpose, except a link or button that leads to a missing page. A form that comes back with a message about what is wrong (400 or 422) isn&#39;t an error either.</td>
 </tr>
 <tr>
 <td>Error in a successful reply</td>
@@ -217,7 +221,7 @@
 </tr>
 <tr>
 <td>Slow page</td>
-<td>The first page took over 10 seconds to arrive, or a page or an answer took over 5 seconds after a press. If the same page came quickly another time on a normal connection, it is minor and says so. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site.</td>
+<td>The first page took over 10 seconds to arrive, or a page or an answer took over 5 seconds after a press. A page that takes 3 seconds or more every time it is opened is listed too, when the app&#39;s other pages are much quicker. If the same page came quickly another time on a normal connection, it is minor and says so. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site.</td>
 </tr>
 <tr>
 <td>Agent stuck</td>
