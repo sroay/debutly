@@ -88,13 +88,14 @@ export default async function Overview() {
                   <div className="row">
                     <SeverityChip severity={f.severity} />
                     <span className="chip">{appLabel(f.app)}</span>
-                    {f.status === "new" && <span className="chip info">New</span>}
+                    {f.compared && f.status === "new" && <span className="chip info">New</span>}
                     <Link href={`/runs/${f.lastRunId}`}>
                       <strong>{f.title}</strong>
                     </Link>
                   </div>
                   <span className="small muted">
-                    Seen in {f.runsSeen} of the last {f.runsSince} runs · first <When date={f.firstSeen} />
+                    {f.compared ? `Seen in ${f.runsSeen} of the last ${f.runsSince} runs · first ` : "An agent's note from "}
+                    <When date={f.firstSeen} />
                   </span>
                 </div>
               </div>

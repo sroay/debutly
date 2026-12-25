@@ -59,11 +59,10 @@ function waiting(s: Session): string {
     // A page that came is among the loads already, unless it was the first.
     ...st.signals.flatMap((g) => (g.kind === "slow_load" && (g.request || !g.followed || !g.finished) ? [{ what: g.request ? `an answer from ${pathOf(g.request)}` : pathOf(g.url), ms: g.ms, came: g.finished }] : [])),
   ]);
-  const firstTimed = s.steps[0]?.firstLoad || s.steps[0]?.signals.some((g) => g.kind === "slow_load" && !g.followed);
   const waits = s.steps.filter((st) => st.action.type === "wait").length;
   const slowest = pages.sort((a, b) => b.ms - a.ms)[0];
   const parts = [
-    slowest && slowest.ms >= NOTICED_MS ? `Slowest: ${slowest.what}, ${slowest.came ? "" : "which hadn't arrived after "}${seconds(slowest.ms)}.` : pages.length ? `Every page ${firstTimed ? "" : "after the first "}came quickly.` : "",
+    slowest && slowest.ms >= NOTICED_MS ? `Slowest: ${slowest.what}, ${slowest.came ? "" : "which hadn't arrived after "}${seconds(slowest.ms)}.` : pages.length ? "Every page came quickly." : "",
     waits ? `Stopped to wait ${waits === 1 ? "once" : `${waits} times`}.` : "",
   ];
   return parts.filter(Boolean).join(" ");
@@ -110,15 +109,26 @@ export function renderJourneys(sessions: Session[], needLabel: (s: Session) => s
   ];
 }
 
-const UNTESTED = /^(?:not (?:yet )?(?:tested|checked|covered)|untested|(?:I )?(?:could not|couldn['’]t|did not|didn['’]t|was unable to) (?:test|check|cover|try|reach|get to))\b\s*:?\s*/i;
+const UNTESTED = /^[\s#_•-]*(?:not (?:yet )?(?:tested|checked|covered)|untested|(?:I )?(?:could not|couldn['’]t|did not|didn['’]t|was unable to) (?:test|check|cover|try|reach|get to))\b\s*:?[\s_]*/i;
+const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s+/;
 
-/** What a tester said at the end, and apart from it what it says it didn't test. */
+/** What a tester said at the end, and apart from it what it says it didn't test: a sentence, or a list under those words. */
 function closingWords(s: Session): { said: string; untested: string } {
-  const all = sentences(s.outcomeNote);
-  return {
-    said: all.filter((x) => !UNTESTED.test(x)).join(" "),
-    untested: all.filter((x) => UNTESTED.test(x)).map((x) => x.replace(UNTESTED, "")).join(" "),
-  };
+  const said: string[] = [];
+  const untested: string[] = [];
+  let listing = false;
+  for (const line of s.outcomeNote.split(/\n+/).filter((l) => l.trim())) {
+    if (listing && LIST_ITEM.test(line)) {
+      untested.push(line.replace(LIST_ITEM, "").trim());
+      continue;
+    }
+    const all = sentences(line.replace(/\*/g, "")).flatMap((x) => x.split(/(?:;|\s[-–—])\s+(?=not tested:)/i));
+    said.push(...all.filter((x) => !UNTESTED.test(x)));
+    const left = all.filter((x) => UNTESTED.test(x)).map((x) => x.replace(UNTESTED, ""));
+    if (left.join("")) untested.push(left.join(" "));
+    listing = left.length > 0 && !left.at(-1);
+  }
+  return { said: said.join(" "), untested: untested.join(", ") };
 }
 
 function testerLines(s: Session, cover: Coverage, controls: number): string[] {

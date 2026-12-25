@@ -122,10 +122,12 @@
 <p>A good test copy has no real keys: it can&#39;t send real email, charge cards or call paid APIs. Your app may fail when it tries, and those failures aren&#39;t bugs your customers will see. Debutly files them under <strong>Caused by the test environment</strong> instead of in your findings when:</p>
 <ul>
 <li>the app&#39;s server error says a key or setting is missing, such as &quot;No Gemini API key configured&quot; or &quot;OPENAI_API_KEY is not set&quot;;</li>
+<li>the sign-in server says it has no keys for Google, Microsoft or another provider (&quot;Unsupported provider&quot;);</li>
 <li>the app couldn&#39;t reach a website an agent made up for its company (agents invent their businesses, websites included);</li>
 <li>your app&#39;s sandbox was blocking an outside call, or faking an AI answer, at the moment the failure happened.</li>
 </ul>
-<p>The first two need nothing from you. The last needs a <strong>sandbox outbox</strong>.</p>
+<p>The first three need nothing from you. The last needs a <strong>sandbox outbox</strong>.</p>
+<p>What an agent noted in its own words is never moved there. When it quotes the message of such a failure, on the same page and right after it, the finding adds that the test environment may be the cause.</p>
 <h3 id="the-sandbox-outbox"><a class="anchor" href="#the-sandbox-outbox">The sandbox outbox</a></h3>
 <p>A sandbox is the part of your test copy that intercepts outside calls: it records an email instead of sending it, or blocks a call to a payment API. If it keeps a list of what it did, Debutly can read it after the run. Expose that list at an address in your test copy, and set <code>sandboxOutbox</code> to it and <code>DEBUTLY_SANDBOX_TOKEN</code> to a token only the test copy and Debutly share.</p>
 <p>Debutly asks for everything since the run started:</p>

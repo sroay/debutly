@@ -54,20 +54,20 @@ Each finding says what went wrong, how many of the agents who reached that page 
 | Finding | What it means |
 |---|---|
 | Noted by an agent | A tester or a customer said that something was wrong, in its own words, and what it expected. Two who noted the same thing are listed once, with high confidence; one alone has medium. Check it by hand. |
-| Does nothing | Someone pressed a button, and the app sent nothing, went nowhere and changed nothing on the page. |
-| Link to the live site | The test copy links to your product's own live site, where a tester would sign up for real. The agent is brought back. |
+| Does nothing | Someone pressed a button, and the app sent nothing, went nowhere and changed nothing on the page. Left out when the same button changed the page for anyone at another time: a Save with nothing new to save isn't broken. Left out too when it may have done something for as many agents as it did nothing for. Of buttons with the same name, it says which one. |
+| Way out to the live site | A link, button or redirect on the test copy led to your product's own live site, where a tester would sign up for real. The agent is brought back. |
 | Broken link, broken image | The page check followed a link to a page that doesn't exist, or found an image that doesn't load. |
 | Image without a description | An image has no `alt`, so a screen reader can't say what it shows. |
 | Setting | Something in how the app is set up: a sign-in cookie that scripts can read, missing security headers, a missing page that answers 200, or an error page that shows the server's code. A test copy often differs from the live site here, so check both. |
-| Open to strangers | A page that only signed-in agents had found opened with the same content for someone who isn't signed in. |
-| HTTP error | A request returned 4xx or 5xx. 404s at addresses an agent made up itself are left out. |
+| Open to strangers | A page that only signed-in agents had found opened for someone who isn't signed in, and showed them something an agent had typed in, or a button or link to sign out. A page that opens without either isn't reported. |
+| HTTP error | A request returned 4xx or 5xx. 404s at addresses an agent made up itself are left out, and so are 401s and 403s the page check gets there. So are refusals (4xx) that testers get, as they send wrong input on purpose, except a link or button that leads to a missing page. |
 | Error in a successful reply | A request answered 200 OK, but its reply (GraphQL) held an error and no result, so the page may show nothing. The error message is quoted. A reply with a partial result is not counted. |
 | JavaScript error | An uncaught error on the page. |
 | Console error | The page logged an error. |
-| Can't click | Something that is part of the page kept covering a control, such as a fixed bar or an invisible layer over everything, so a person can't press it either. A click caught by something open over the page (a dialog, tour step, menu or dropdown list, or the backdrop dimming the page behind one) isn't a finding: the agent is told what is open and to close it first, as a person would. |
+| Can't click | The page check, on a phone-sized screen, found a button or field hidden behind a bar that stays in place. Or something that is part of the page kept covering a control, such as a fixed bar or an invisible layer over everything, so a person can't press it either. A click caught by something open over the page (a dialog, tour step, menu or dropdown list, or the backdrop dimming the page behind one) isn't a finding: the agent is told what is open and to close it first, as a person would. |
 | Unlabeled control | A button, link or field with no name, which a screen reader announces only as "button". Each finding says where the control is, by the named controls around it, and which icon it shows when the page's markup names one ("the trash icon"). Controls that Tab can't reach (disabled, or out of the tab order) and controls that have only a description are reported apart, as minor. |
 | Named only by its placeholder | A field with no label, which a screen reader names by its placeholder (a password's dots read as "13 bullet"). The placeholder is gone once someone types. |
-| Slow page | The first page took over 10 seconds to arrive, or a page or an answer took over 5 seconds after a press. If the same page came quickly another time, it is minor and says so. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site. |
+| Slow page | The first page took over 10 seconds to arrive, or a page or an answer took over 5 seconds after a press. If the same page came quickly another time on a normal connection, it is minor and says so. It says what its scripts and styles weighed by then, and when most came uncompressed, that a test copy served straight from its container can be heavier than the real site. |
 | Agent stuck | An agent did the same thing three times on one page and nothing changed. |
 | Can't reach with the keyboard | The screen-reader agent couldn't move focus to a control: it isn't in the tab order. |
 | Enter doesn't press a button | The screen-reader agent pressed Enter on a button and nothing happened; Space pressed it. Most keyboard users press Enter, and stop there. Debutly tries Space only when Enter left the page looking exactly the same and sent nothing, so a button is never pressed twice. |
@@ -127,15 +127,17 @@ On the same app, NVDA gave the clearest results. VoiceOver on GitHub's Mac runne
 
 ### Confidence
 
-Findings the browser measures (unlabeled controls, covered controls, keyboard reach and focus, reflow, language) are high confidence: one measurement is enough. For the rest, confidence is the share of agents who reached that page and ran into the problem. Half or more is **high**, a quarter or more is **medium**, anything less is **low**. Low-confidence findings get their own section: they may be the agent's own mistake rather than your app's.
+Findings the browser measures (unlabeled and covered controls, buttons that do nothing, keyboard reach and focus, reflow, language, broken links and images, settings, pages open to strangers) are high confidence: one measurement is enough. What an agent noted is **medium**, and **high** when two noted it.
+
+For the rest (HTTP, JavaScript and console errors, slow pages, stuck agents), confidence is the share of agents who reached that page and ran into the problem. Half or more is **high**, a quarter or more is **medium**, anything less is **low**. What a tester or the page check ran into is never below medium, as they do what customers don't. Low-confidence findings get their own section: they may be the agent's own mistake rather than your app's.
 
 ## Caused by the test environment
 
-Failures your test copy caused, not your app: a server error saying a key is missing, a website an agent invented that the app couldn't reach, or an outside call your sandbox blocked at the same moment. They are listed last with the reason, and left out of the counts at the top. [Test environments](/docs/test-environments) explains how Debutly decides.
+Failures your test copy caused, not your app: a server error saying a key is missing, a website an agent invented that the app couldn't reach, or an outside call your sandbox blocked at the same moment. They are listed last with the reason, and left out of the counts at the top. What an agent noted always stays in the counts. When it quotes such a failure from the step before, it says that the test environment may be the cause. [Test environments](/docs/test-environments) explains how Debutly decides.
 
 ## In the dashboard
 
-Recorded runs also appear in the [dashboard](/docs/dashboard), where each finding links to a step-by-step replay of the moment it happened, and findings are marked new, recurring or gone from one run to the next.
+Recorded runs also appear in the [dashboard](/docs/dashboard), where each finding links to a step-by-step replay of the moment it happened, and findings are marked new, recurring or gone from one run to the next. What agents noted has no such mark, because they word the same problem differently each time.
 
 ## Show that you rehearse
 

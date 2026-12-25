@@ -33,10 +33,13 @@ Agents can only confirm an email or accept an invite if they can read their mail
 A good test copy has no real keys: it can't send real email, charge cards or call paid APIs. Your app may fail when it tries, and those failures aren't bugs your customers will see. Debutly files them under **Caused by the test environment** instead of in your findings when:
 
 - the app's server error says a key or setting is missing, such as "No Gemini API key configured" or "OPENAI_API_KEY is not set";
+- the sign-in server says it has no keys for Google, Microsoft or another provider ("Unsupported provider");
 - the app couldn't reach a website an agent made up for its company (agents invent their businesses, websites included);
 - your app's sandbox was blocking an outside call, or faking an AI answer, at the moment the failure happened.
 
-The first two need nothing from you. The last needs a **sandbox outbox**.
+The first three need nothing from you. The last needs a **sandbox outbox**.
+
+What an agent noted in its own words is never moved there. When it quotes the message of such a failure, on the same page and right after it, the finding adds that the test environment may be the cause.
 
 ### The sandbox outbox
 

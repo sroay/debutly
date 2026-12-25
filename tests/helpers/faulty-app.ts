@@ -14,7 +14,7 @@ export async function startFaultyApp(slowMs = 5_300) {
     const secret = `<p>Client: Dana Fields</p><p>Phone: 555 0100</p><p>Balance: 120 EUR</p><p>Notes: prefers mornings</p>`;
     switch (url.pathname) {
       case "/":
-        return send(page("Home", `<a href="/about">About</a> <a href="/gone">Old offer</a> <a href="#nowhere">Jump</a> <a href="#here">Here</a><p id="here">Here</p><a href="/slow">Report</a> <a href="/wide">Wide</a> <a href="/login">Log in</a> <a href="/logout">Log out</a><img src="/missing.png" alt="Team"><img src="/ok.svg"><img src="/ok.svg" alt="">`));
+        return send(page("Home", `<a href="/about">About</a> <a href="/gone">Old offer</a> <a href="#nowhere">Jump</a> <a href="#here">Here</a><p id="here">Here</p><a href="/slow">Report</a> <a href="/wide">Wide</a> <a href="/login">Log in</a><img src="/missing.png" alt="Team"><img src="/ok.svg"><img src="/ok.svg" alt="">`));
       case "/about":
         return send(page("About", `<p>Fine.</p><button id="dead">Subscribe</button><button id="live" onclick="document.getElementById('m').textContent='Thanks'">Thank</button><p id="m"></p>`));
       case "/slow":
@@ -26,9 +26,9 @@ export async function startFaultyApp(slowMs = 5_300) {
       case "/login":
         return send(page("Log in", `<form method="post" action="/login"><label>Name <input name="n"></label><button>Go</button></form>`), 200, req.method === "POST" ? { "set-cookie": "faulty_session=ok; Path=/", refresh: "0; url=/dashboard" } : {});
       case "/dashboard":
-        return member ? send(page("Dashboard", `<a href="/clients/1">Dana</a><p>One</p><p>Two</p><p>Three</p><p>Four</p>`)) : void res.writeHead(303, { location: "/login" }).end();
-      case "/clients/1": // opens for anyone
-        return send(page("Client", secret));
+        return member ? send(page("Dashboard", `<a href="/clients/1">Dana</a> <a href="/logout">Log out</a><p>One</p><p>Two</p><p>Three</p><p>Four</p>`)) : void res.writeHead(303, { location: "/login" }).end();
+      case "/clients/1": // opens for anyone, as members see it
+        return send(page("Client", `${secret}<a href="/logout">Log out</a>`));
       case "/menu":
         return send(page("Menu", `<button id="open" onclick="document.getElementById('d').style.transform='none'">Menu</button>
 <nav id="d" style="position:fixed;top:0;left:0;width:200px;height:100%;overflow-y:auto;transform:translateX(-100%);background:#fff"><a href="/about">Analyse</a></nav>

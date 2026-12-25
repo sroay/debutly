@@ -66,7 +66,7 @@ it("checks the pages signed out and signed in, here, after the queued agents", (
   const check = result.sessions.find((s) => s.agentId === "check")!;
   expect(check.outcomeNote).toMatch(/signed out and signed in/);
   expect(check.steps.map((s) => new URL(s.observation.url).pathname)).toContain("/dashboard");
-  expect(result.findings.map((f) => f.title)).toEqual(expect.arrayContaining([expect.stringMatching(/^\/clients\/.* opens without signing in/), "Scripts can read the sign-in cookie"]));
+  expect(result.findings.map((f) => f.title)).toEqual(expect.arrayContaining(["/clients/:id opens without signing in", "Scripts can read the sign-in cookie"]));
 });
 
 it("records it in the store, and keeps the browser's cookies out of the report folder", async () => {

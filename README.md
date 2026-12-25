@@ -15,7 +15,7 @@ Website and docs: [debutly.dev](https://debutly.dev) ([quick start](https://debu
 ## What it does
 
 - **Two ways to test.** Customers show how the app feels to someone who wants something from it. Testers look for what is broken, wrong or badly set up, each in their own way: does it work, is it easy to use, or anything you name. Send `--as customer`, `tester` or `both`, with `--testers 2` and `--customers 5`, or describe each one. [Testers and customers](https://debutly.dev/docs/testers-and-customers) has examples.
-- **A page check without AI.** After the testers, every page they found is opened and measured: broken links and images, loading times, width on a phone, cookies and headers, and private pages that open for a stranger.
+- **A page check without AI.** After the testers, every page they found is opened and measured: broken links and images, loading times, width on a phone, buttons hidden behind another bar there, cookies and headers, and private pages that open for a stranger.
 - **Customers in a real browser.** Agents (Playwright and Chromium) click, type, pick options in native and custom dropdowns, upload files (a sample photo or CV made up on the spot), follow links from emails, and wait for slow pages like a person would.
 - **Business crews.** With `--unit business`, an owner signs up, chooses a plan within a budget and invites teammates. Each teammate accepts by email and uses the product in their own login, so invites, roles and shared workspaces get tested too.
 - **Agents with access needs.** The first agents in each run act out an access need: one hears what a screen reader would and works by keyboard only; one works at about 200% zoom; one is on a throttled connection; one reads as a non-native English speaker. The screen-reader agent hears the names the browser gives assistive technology and works by keyboard only, so controls the keyboard can't reach are reported. The low-vision agent's pages are also measured at 320 pixels wide for sideways scrolling. Findings name the related WCAG criteria, for a person to check. They are not an accessibility audit.
@@ -159,7 +159,7 @@ The action waits for the app to answer, runs the agents with the settings in `de
 - **Overview:** each app's latest run, a trend of recent runs, and open bugs.
 - **Runs:** every run, by app, with each business crew and agent and how far they got. Findings are split three ways: bugs in the app, doubtful, and caused by the test environment.
 - **Replays:** each agent's run step by step, with the screenshot, what it did, why, and what happened next.
-- **Findings:** every finding across runs, marked as new, recurring, or not in the latest run.
+- **Findings:** every finding across runs, marked as new, recurring, or not in the latest run. What agents noted has no such mark, as they word the same problem differently each time.
 - **Spend:** model cost per day and app.
 
 Any Postgres works, and a free one (Neon, Supabase) is enough. With `--store` and no S3 configured, screenshots are kept in the database as compact JPEGs and pruned after `--screenshot-days` (7 by default).

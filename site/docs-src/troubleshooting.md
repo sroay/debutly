@@ -27,7 +27,7 @@ With OpenRouter, Debutly only uses providers that keep no copy of your prompts, 
 
 ## "Refusing to start: this run could cost up to…"
 
-The estimate is above `maxCost`. Raise `maxCost`, or make the run smaller with `--customers`, `--testers`, `--max-steps` or a smaller `--tier`.
+The estimate is above `maxCost`. Raise `maxCost`, or make the run smaller with `--customers`, `--testers`, `--max-steps` or a smaller `--tier`. When `debutly.json` sets `customers` (or `agents`), `--tier` doesn't change how many go: use `--customers` then.
 
 ## "Nothing answers at http://localhost:3000"
 

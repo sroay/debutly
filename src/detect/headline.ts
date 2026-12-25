@@ -1,7 +1,10 @@
 const MAX_CHARS = 160;
 /** Shorter than this, a sentence cut at a comma leaves out more than one cut between words. */
 const MIN_CLAUSE = 110;
-const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|vs|approx|incl|mr|mrs|ms|dr|st)\.$/i;
+const ABBREVIATION = /(?:^|[\s(])(?:e\.g|i\.e|vs|approx|incl|mr|mrs|ms|dr|st|nr)\.$/i;
+/** "No." before a code that has a number in it: "Invoice No. A12". */
+const NUMBER = /\bno\.$/i;
+const CODE = /^\s+[\p{L}-]*\d/u;
 /** What follows the end of a sentence: a capital, or a letter of a script without them, perhaps in quotes. */
 const NEXT_SENTENCE = /^\s+["'“‘([]?[\p{Lu}\p{Lo}]/u;
 /** Where a long sentence can stop: at a comma or the like, or before a joining word. */
@@ -28,8 +31,10 @@ export function sentences(text: string): string[] {
   let from = 0;
   for (let i = 0; i < flat.length; i++) {
     if (!out[i] || !/^[.!?؟]["'”’]?$/.test(/["'”’]/.test(flat[i]) ? flat.slice(i - 1, i + 1) : flat[i])) continue;
-    if (!NEXT_SENTENCE.test(flat.slice(i + 1)) || ABBREVIATION.test(flat.slice(from, i + 1))) continue;
-    parts.push(flat.slice(from, i + 1).trim());
+    const upTo = flat.slice(from, i + 1);
+    const rest = flat.slice(i + 1);
+    if (!NEXT_SENTENCE.test(rest) || ABBREVIATION.test(upTo) || (NUMBER.test(upTo) && CODE.test(rest))) continue;
+    parts.push(upTo.trim());
     from = i + 1;
   }
   return [...parts, flat.slice(from).trim()].filter(Boolean);

@@ -173,7 +173,7 @@ export interface ActionResult {
   enterIgnored?: true;
   /** What the browser's own bubble said about fields a submit found invalid: '"Password": Please lengthen…'. */
   invalid?: string[];
-  /** A button that sent nothing, left the page exactly as it was, and set off nothing beside it (a dialog, a download, a new tab, the browser's bubble). */
+  /** A button that sent nothing, left the page exactly as it was, and set off nothing beside it (a dialog, a download, a new tab, a sound, a print, the browser's bubble). */
   noEffect?: true;
   /** A new tab the action opened, and whether the agent went there (not when it led outside the product). */
   newTab?: { url: string; followed: boolean };

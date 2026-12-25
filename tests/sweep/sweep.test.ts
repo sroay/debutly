@@ -5,7 +5,7 @@ import { testerUnits } from "../../src/agent/tester";
 import { execute } from "../../src/browser/execute";
 import { observe } from "../../src/browser/observe";
 import { detectFindings } from "../../src/detect/findings";
-import { runSweep, whyPrivate } from "../../src/sweep/sweep";
+import { runSweep, shownToStranger, type StrangerFacts } from "../../src/sweep/sweep";
 import { saysNotFound, settingChecks } from "../../src/sweep/checks";
 import type { Session } from "../../src/types";
 import { startFaultyApp } from "../helpers/faulty-app";
@@ -50,7 +50,7 @@ describe("the page check", () => {
     expect(titles).toContain("Scripts can read the sign-in cookie");
   });
   it("finds a private page that opens for a stranger, and not one that sends them to sign in", () => {
-    expect(titles).toEqual(expect.arrayContaining([expect.stringMatching(/^\/clients\/(1|:id) opens without signing in$/)]));
+    expect(titles).toEqual(expect.arrayContaining(["/clients/:id opens without signing in"]));
     expect(titles.filter((t) => t.includes("/dashboard"))).toEqual([]);
   });
   it("reports a broken link once, not as an HTTP error too, and never opens Log out", () => {
@@ -60,26 +60,54 @@ describe("the page check", () => {
   });
 });
 
-it("takes a page for private only with reason to", () => {
-  const visited = (...steps: ReturnType<typeof visit>[]): Session[] => [{ agentId: "p1", personaName: "A", goal: "", outcome: "success", outcomeNote: "", steps }];
-  const before = visited(visit("/signup", ""), visit("/check-email", ""), visit("/app", ""), visit("/app/list", ""));
-  const refused = new Set(["/app"]);
-  expect(whyPrivate("/check-email", "Check your inbox", refused, before, app.url)).toBeUndefined();
-  expect(whyPrivate("/app/list", "Rows", refused, before, app.url)).toMatch(/only after signing in/);
-  const typed = visited({ ...visit("/new", ""), action: { type: "fill", id: 1, text: "Dana Fields" } } as never, visit("/clients/1", ""));
-  expect(whyPrivate("/clients/1", "Client Dana Fields", new Set(), typed, app.url)).toMatch(/what an agent had typed/); // nothing is guarded, but it shows a stranger what was typed
-});
+describe("what shows that a page isn't for strangers", () => {
+  const field = (role: string, name: string) => ({ id: 1, tag: "input", role, name });
+  const title = field("input:text", "Title");
+  const phone = { ...field("input:tel", "Phone"), id: 2 };
+  const fill = (path: string, into: typeof title, text: string, seen = "") => ({ ...visit(path, seen), observation: { ...visit(path, seen).observation, elements: [into, phone] }, action: { type: "fill" as const, id: 1, text } });
+  const logOut = { id: 9, tag: "a", role: "link", name: "Log out" };
+  const page = (text: string, elements: (typeof logOut & { offscreen?: true })[] = []) => ({ url: "", title: "", text, elements });
+  const job = page("Senior Python developer, by Dana Fields\nReach me at dana@fields.test");
+  const why = (steps: Session["steps"], refused: string[] = ["/app"], shown = job, facts: Partial<StrangerFacts> = {}) =>
+    shownToStranger(shown, [{ agentId: "p1", personaName: "A", goal: "", outcome: "success", outcomeNote: "", steps }], { origin: app.url, refused: new Set(refused), publicPages: new Set(["/"]), ...facts });
 
-it("doesn't take a page for private because of a search, a common word or something typed before signing in", () => {
-  const fill = (path: string, field: { role: string; name: string }, text: string) => ({ ...visit(path, ""), observation: { ...visit(path, "").observation, elements: [{ id: 1, tag: "input", ...field }] }, action: { type: "fill" as const, id: 1, text } });
-  const run = (...steps: Session["steps"]): Session[] => [{ agentId: "p1", personaName: "A", goal: "", outcome: "success", outcomeNote: "", steps }];
-  const title = { role: "input:text", name: "Title" };
-  const why = (steps: Session["steps"], refused: string[] = []) => whyPrivate("/jobs/9", "Senior Python developer, by Dana Fields", new Set(refused), run(...steps, visit("/jobs/9", "")), app.url);
-  expect(why([fill("/", { role: "input:search", name: "Jobs" }, "Senior Python")])).toBeUndefined();
-  expect(why([fill("/", { role: "input:text", name: "Job title or keyword" }, "Senior Python")])).toBeUndefined();
-  expect(why([fill("/new", title, "Python")])).toBeUndefined();
-  expect(why([visit("/jobs/9", ""), fill("/contact", title, "Dana Fields"), visit("/app", "")], ["/app"])).toBeUndefined();
-  expect(why([visit("/jobs/9", ""), visit("/app", ""), fill("/app/new", title, "Dana Fields")], ["/app"])).toBeDefined();
+  it("is what an agent typed once signed in, or its email address", () => {
+    expect(why([visit("/app", ""), fill("/app/new", title, "Dana Fields")])).toMatch(/"Dana Fields", which an agent had typed/);
+    expect(why([fill("/signup", field("input:email", "Email"), "dana@fields.test")], [])).toMatch(/dana@fields.test/);
+    const inside = { ...fill("/new", title, "Dana Fields"), observation: { ...visit("/new", "").observation, elements: [title, phone, logOut] } };
+    expect(why([inside], [])).toBeDefined(); // nobody is turned away, but the agent could sign out
+  });
+  it("is a control to sign out, unless everyone gets one or it is in a closed menu", () => {
+    expect(why([], [], page("Rows", [logOut]))).toMatch(/"Log out", as if they had signed in/);
+    expect(why([], [], page("Rows", [logOut]), { signOutTells: false })).toBeUndefined();
+    expect(why([], [], page("Rows", [{ ...logOut, offscreen: true }]))).toBeUndefined();
+  });
+  it("is no control to sign out on an empty frame, whose data was refused; what an agent typed still is", () => {
+    expect(why([], [], page("Something went wrong", [logOut]), { dataRefused: true })).toBeUndefined();
+    expect(why([visit("/app", ""), fill("/app/new", title, "Dana Fields")], ["/app"], job, { dataRefused: true })).toBeDefined();
+  });
+  it("isn't what was typed on a public page, alone on its page, or into what puts it in the address, as searches do", () => {
+    expect(why([visit("/app", ""), fill("/", field("input:text", "Suche"), "Senior Python")])).toBeUndefined();
+    const alone = fill("/app/find", field("input:text", "Suche"), "Senior Python");
+    expect(why([visit("/app", ""), { ...alone, observation: { ...alone.observation, elements: [title] } }])).toBeUndefined();
+    expect(why([visit("/app", ""), fill("/app/jobs", field("input:text", "Was?"), "Senior Python"), visit("/results?q=Senior+Python", "")])).toBeUndefined();
+  });
+  it("isn't what an agent wrote beside public pages, but a control to sign out there is", () => {
+    const steps = [visit("/app", ""), fill("/app/new", title, "Dana Fields")];
+    expect(why(steps, ["/app"], job, { typedTells: false })).toBeUndefined();
+    expect(why(steps, ["/app"], page("Rows", [logOut]), { typedTells: false })).toBeDefined();
+  });
+  it("isn't that agents came to it only after signing in", () => {
+    expect(why([visit("/app", ""), visit("/jobs/9", "")])).toBeUndefined();
+  });
+  it("isn't a search, a common word, something typed before signing in or something the app had shown", () => {
+    expect(why([visit("/app", ""), fill("/app", field("input:search", "Jobs"), "Senior Python")])).toBeUndefined();
+    expect(why([visit("/app", ""), fill("/app", field("input:text", "Job title or keyword"), "Senior Python")])).toBeUndefined();
+    expect(why([visit("/app", ""), fill("/new", title, "Python")])).toBeUndefined();
+    expect(why([fill("/contact", title, "Dana Fields"), visit("/app", "")])).toBeUndefined();
+    expect(why([fill("/contact", title, "Dana Fields")], [])).toBeUndefined();
+    expect(why([fill("/login", field("input:email", "Email"), "dana@fields.test", "Try it as dana@fields.test")], [])).toBeUndefined();
+  });
 });
 
 it("doesn't take an empty list for a page that doesn't exist", () => {

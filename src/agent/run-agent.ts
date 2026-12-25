@@ -29,8 +29,8 @@ export interface AgentRunDeps {
   browserStateDir?: string;
   /** Hands over the agent's cookies and storage as it finishes, for the page check to go in signed in. */
   onState?: (persona: Persona, state: BrowserState) => void;
-  /** For the page check: what the run's agents did, and a signed-in one's cookies and storage. */
-  sweep?: { sessions: Session[]; state?: BrowserState };
+  /** For the page check: what the run's agents did, and a signed-in one's cookies and storage, with its id. */
+  sweep?: { sessions: Session[]; state?: BrowserState; stateOf?: string };
 }
 
 /**

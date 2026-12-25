@@ -46,3 +46,17 @@ it("still asks when the chosen control isn't in its words, or only as part of an
   expect(saidOtherControl("Now I'll type my Email.", { type: "fill", id: 2, text: "x@y.test " }, signup)).toEqual(["Email"]);
   expect(saidOtherControl("I'll put the username under Email.", { type: "fill", id: 0, text: "dana" }, signup)).toEqual(["Email"]);
 });
+
+it("knows a field by a word of its label, unless the control it named has that word too", () => {
+  const fill = (words: string, other: string, chosen: string) => saidOtherControl(words, { type: "fill", id: 1, text: "zz" }, page([el(0, "input:text", other), el(1, "input:text", chosen)]));
+  for (const chosen of ["Work email", "Email address"]) expect(fill("Name is in. Now the email.", "Name", chosen)).toBeUndefined();
+  for (const chosen of ["Your password", "Password (8+ characters)", "Confirm password"]) expect(fill("Email is in. Next the password.", "Email", chosen)).toBeUndefined();
+  expect(fill("Instructor is set. Next the date.", "Instructor", "Start date")).toBeUndefined();
+  expect(fill("Now the Last name.", "Last name", "First name")).toEqual(["Last name"]);
+  expect(fill("Now the Email.", "Email", "Your password")).toEqual(["Email"]);
+  // Only the word that says what the field is for counts.
+  expect(fill("First, I'll enter my Email.", "Email", "First name")).toEqual(["Email"]);
+  expect(fill("I'll enter the Email now.", "Email", "Enter your password")).toEqual(["Email"]);
+  expect(fill("Now the Email, with your test address.", "Email", "Your company")).toEqual(["Email"]);
+  expect(fill("Type the Company here.", "Company", "Type here to search")).toEqual(["Company"]);
+});

@@ -1,6 +1,7 @@
 import type { LlmClient } from "../llm/types";
 import type { Finding, Severity } from "../types";
 import { extractJsonObject } from "../util/json";
+import { MAYBE_ENVIRONMENT } from "./findings";
 
 const RANK: Record<Severity, number> = { blocker: 0, major: 1, minor: 2 };
 const SYSTEM = "You sort the problems that testers and customers noted while using a web app, so that each problem is listed once.";
@@ -45,18 +46,17 @@ export async function groupReported(judge: LlmClient, findings: Finding[]): Prom
   const gone = new Set<Finding>();
   for (const group of groups) {
     const [first, ...others] = group.map((i) => reported[i]).sort((a, b) => RANK[a.severity] - RANK[b.severity]);
-    const cause = [first, ...others].find((f) => f.sandboxCause)?.sandboxCause;
+    // Only the one who quoted the failure has this part.
+    const doubt = first.detail.includes(MAYBE_ENVIRONMENT) ? undefined : others.flatMap((f) => f.detail.split("\n\n")).find((part) => part.startsWith(MAYBE_ENVIRONMENT));
     const hitBy = [...new Set([first, ...others].flatMap((f) => f.hitBy))];
     merged.set(first, {
       ...first,
-      detail: `${first.detail}\n\nAlso noted as: ${others.map((f) => `"${f.title}"`).join("; ")}.`,
+      detail: `${first.detail}\n\nAlso noted as: ${others.map((f) => `"${f.title}"`).join("; ")}.${doubt ? `\n\n${doubt}` : ""}`,
       hitBy,
       visitors: Math.max(hitBy.length, ...[first, ...others].map((f) => f.visitors)),
       evidence: [first, ...others].flatMap((f) => f.evidence),
       // Two people who saw it on their own are worth more than one who saw it twice.
       confidence: hitBy.length > 1 ? "high" : first.confidence,
-      // One of them named what the test environment lacks; the others only saw that it failed.
-      ...(cause ? { sandboxCause: cause } : {}),
     });
     for (const f of others) gone.add(f);
   }

@@ -58,5 +58,10 @@ export function saidOtherControl(reasoning: string, action: Action, obs: Observa
   const meant = obs.elements
     .filter((e) => e.id !== chosen.id && nameOf(e, screenReader).trim().length >= 4 && said(reasoning, nameOf(e, screenReader)))
     .map((e) => nameOf(e, screenReader).trim());
+  // "Now the email" is "Work email" too, unless a control it named has that word: people don't say a
+  // whole label, but they do say what the field is for, its last word ("Email address": the email).
+  const words = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const noun = words(chosenName.split(/[(*:]/)[0]).join(" ").replace(/ address$/, "").split(" ").at(-1)!;
+  if (action.type === "fill" && noun.length >= 4 && words(reasoning).includes(noun) && !words(meant.join(" ")).includes(noun)) return undefined;
   return meant.length ? [...new Set(meant)].slice(0, 3) : undefined;
 }

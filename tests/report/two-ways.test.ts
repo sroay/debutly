@@ -38,6 +38,16 @@ it("shows what a tester didn't test on a line of its own", () => {
   expect(listed.find((l) => l.startsWith("- **Form tester**"))).toMatch(/In its words: "Checked: sign-up\. Wrong: '1 classes'\."$/);
   expect(lines("Checked sign-up. Could not test class creation or reload.")).toContain("  - **Not tested:** class creation or reload.");
   expect(lines("Checked: sign-up.").join("\n")).not.toContain("Not tested");
+  for (const note of ["Checked signup; not tested: billing, team.", "Checked signup. **Not tested:** billing, team.", "- Checked signup\n- Not tested: billing, team."]) expect(lines(note)).toContain("  - **Not tested:** billing, team.");
+  // On lines of their own, under a heading or as a list.
+  expect(lines("Checked signup and login\nNot tested: billing")).toContain("  - **Not tested:** billing");
+  expect(lines("Checked signup and login\nNot tested: billing").find((l) => l.startsWith("- **Form tester**"))).toMatch(/In its words: "Checked signup and login"$/);
+  expect(lines("Tested:\n- signup\n\nNot tested:\n- billing\n- team\n\nThe rest works.")).toContain("  - **Not tested:** billing, team");
+  expect(lines("## Not tested\n- billing\n- team")).toContain("  - **Not tested:** billing, team");
+  expect(lines("Signup works. *Not tested:* billing")).toContain("  - **Not tested:** billing");
+  // What follows a "Not tested" that says it all is no part of it.
+  expect(lines("- Not tested: billing.\n- Signup works.")).toContain("  - **Not tested:** billing.");
+  expect(lines("Checked signup; not tested: billing.").find((l) => l.startsWith("- **Form tester**"))).toMatch(/In its words: "Checked signup"$/);
 });
 
 it("says how long a customer waited for a page that never came, and for the first one", () => {
@@ -46,8 +56,10 @@ it("says how long a customer waited for a page that never came, and for the firs
   expect(waiting([step(0, "/", { signals: [slow("/jobs", 30_000, { finished: false })] }), step(1, "/", quick)])).toBe("- Waiting: Slowest: /jobs, which hadn't arrived after 30 s.");
   expect(waiting([step(0, "/", { firstLoad: { url: `${B}/`, ms: 9_000 } }), step(1, "/", quick)])).toBe("- Waiting: Slowest: /, 9.0 s.");
   expect(waiting([step(0, "/", { firstLoad: { url: `${B}/`, ms: 300 } }), step(1, "/", quick)])).toBe("- Waiting: Every page came quickly.");
-  // Runs recorded before the first page was timed say nothing about it.
-  expect(waiting([step(0, "/", quick)])).toBe("- Waiting: Every page after the first came quickly.");
+  // A first step that stayed on the page has the first page's time itself.
+  expect(waiting([step(0, "/", { load: { url: `${B}/`, ms: 20 } })])).toBe("- Waiting: Every page came quickly.");
+  // The first page moved itself on to another address.
+  expect(waiting([step(0, "/dashboard", { load: { url: `${B}/`, ms: 20 } }), step(1, "/dashboard")])).toBe("- Waiting: Every page came quickly.");
 });
 
 it("doesn't count a press that a message or a new tab answered as one that did nothing", () => {
@@ -78,10 +90,12 @@ it("says what was expected for each noted problem, and the advice for them once"
     noted("The total is wrong", { detail: "Expected: 100, the sum of the lines. Seen twice.\n\nSaid by the form tester, on /invoices.", hitBy: ["t1", "t2"] }),
     noted("The date is lost"),
     noted("The income is short", { detail: "Expected: Expected income of £30." }),
+    noted("Generate fails", { detail: 'The test environment may be the cause: just before this, it made a request fail with "GEMINI_API_KEY is missing"\n\nSaid by the form tester, on /ai.' }),
   ]), "Fix these first");
   expect(fix).toContain("1. **The total is wrong** (major, noted by 2 agents). Expected: 100, the sum of the lines.");
   expect(fix).toContain("2. **The date is lost** (major, noted by one agent).\n");
   expect(fix).toContain("3. **The income is short** (major, noted by one agent). Expected income of £30.");
+  expect(fix).toContain("4. **Generate fails** (major, noted by one agent). The test environment may be the cause: see below.");
   expect(fix.match(/by hand/g)).toHaveLength(1);
 });
 

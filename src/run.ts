@@ -94,13 +94,14 @@ export function runUsage(sessions: Session[]): RunUsage {
 }
 
 /**
- * The state of an agent that ended up signed in, going by how much its browser holds. Not the
+ * The state of an agent that ended up signed in, and its id, going by how much its browser holds. Not the
  * account tester's when there is another: it signs out, and changes passwords.
  */
-function signedInState(states: { persona: Persona; state: BrowserState }[]): BrowserState | undefined {
+function signedInState(states: { persona: Persona; state: BrowserState }[]): { state?: BrowserState; stateOf?: string } {
   const held = ({ state }: { state: BrowserState }) => state.cookies.length + state.origins.reduce((n, o) => n + o.localStorage.length, 0);
   const rank = (x: { persona: Persona; state: BrowserState }) => held(x) - ((x.persona.tester as Tester | undefined)?.areas?.includes("accounts") ? 1_000 : 0);
-  return states.filter((x) => held(x) > 0).sort((a, b) => rank(b) - rank(a))[0]?.state;
+  const best = states.filter((x) => held(x) > 0).sort((a, b) => rank(b) - rank(a))[0];
+  return best ? { state: best.state, stateOf: best.persona.id } : {};
 }
 
 export async function runSimulation(o: SimulationOptions): Promise<SimulationResult> {
@@ -125,7 +126,7 @@ export async function runSimulation(o: SimulationOptions): Promise<SimulationRes
     const runHere: RunAgent = async (persona, goal, brief) => {
       if (await shouldStop?.()) return { agentId: persona.id, personaName: persona.name, goal, steps: [], outcome: "cancelled", outcomeNote: "run cancelled before this agent began" };
       const session = await runAgentSession(
-        { browser: browser!, llm: o.llmFor?.(persona) ?? o.llm, origin, maxSteps: stepsFor(persona, o.maxSteps, o.testerSteps), artifacts, emailOf, inbox: o.inbox, caps: o.caps, price: o.price, shouldStop, store, runId, browserStateDir: o.browserStateDir, onState, sweep: { sessions: finished, state: signedInState(states) } },
+        { browser: browser!, llm: o.llmFor?.(persona) ?? o.llm, origin, maxSteps: stepsFor(persona, o.maxSteps, o.testerSteps), artifacts, emailOf, inbox: o.inbox, caps: o.caps, price: o.price, shouldStop, store, runId, browserStateDir: o.browserStateDir, onState, sweep: { sessions: finished, ...signedInState(states) } },
         persona,
         goal,
         brief,

@@ -130,7 +130,8 @@ describe("answers that come in parts, or stay open by design", () => {
         res.writeHead(200, { "content-type": "text/plain" });
         let n = 0;
         const more = setInterval(() => (n < 13 ? res.write(`word${n++} `) : (clearInterval(more), res.end("END"))), 500);
-      } else if (req.url === "/listen") res.writeHead(200, { "content-type": "text/plain" }).write("[]");
+      } else if (req.url === "/listen?reply") setTimeout(() => res.writeHead(200, { "content-type": "text/plain" }).end("3 orders"), 1_500);
+      else if (req.url === "/listen") res.writeHead(200, { "content-type": "text/plain" }).write("[]");
       else if (req.url === "/late") setTimeout(() => res.writeHead(200, { "content-type": "text/plain" }).end("ok"), 5_300);
       else if (req.url === "/") res.writeHead(200, { "content-type": "text/html" }).end(`<title>Chat</title><h1>Chat</h1><p id="m"></p>`);
     });
@@ -193,5 +194,41 @@ describe("answers that come in parts, or stay open by design", () => {
     await signals.answers();
     expect(slow(signals)).toMatchObject([{ finished: true, request: `${url}/late` }]);
     await page.close();
+  }, 60_000);
+
+  it("waits for a page whose words keep changing beside an open connection no longer than for an answer, and once (15 s)", async () => {
+    const { page, signals } = await open();
+    await page.evaluate("let n = 0; void setInterval(() => (document.getElementById('m').textContent = 'x'.repeat(n++ % 7)), 900)");
+    const took = [];
+    for (let i = 0; i < 2; i++) {
+      signals.mark();
+      await page.evaluate("void fetch('/listen')");
+      const start = Date.now();
+      await signals.answers();
+      took.push(Date.now() - start);
+    }
+    expect(took[0]).toBeLessThan(17_000);
+    expect(took[1]).toBeLessThan(1_000);
+    // What a press asks of the same address later is still waited for.
+    signals.mark();
+    await page.evaluate("void fetch('/listen?reply').then((r) => r.text()).then((t) => (document.title = t))");
+    await signals.answers();
+    expect(await page.title()).toBe("3 orders");
+    await page.close();
+  }, 90_000);
+
+  it("takes a spinner that turns for waiting, and not a file uploader or a bar that says how far a person is", async () => {
+    const pages = await Promise.all([open(), open(), open(), open(), open()]);
+    const bodies = [
+      `<style>@keyframes turn { to { transform: rotate(360deg) } }</style><div class="btn-spinner" style="animation: turn 1s linear infinite"></div>`,
+      `<div class="file-uploader">Drop files here</div><div class="downloader">Files</div>`,
+      `<div role="progressbar" aria-valuenow="2" aria-valuemax="4">Step 2 of 4</div>`,
+      `<style>@keyframes blink { to { opacity: 0.2 } }</style><div class="ant-spin-nested-loading"><b style="display: inline-block; animation: blink 1s infinite">o</b> Live</div>`,
+      `<svg class="spinner" width="40" height="40"><circle cx="20" cy="20" r="9"><animateTransform attributeName="transform" type="rotate" from="0 20 20" to="360 20 20" dur="1s" repeatCount="indefinite"/></circle></svg>`,
+    ];
+    await Promise.all(pages.map(({ page }, i) => page.evaluate((html) => { document.body.innerHTML = html; void fetch("/poll"); }, bodies[i])));
+    await Promise.all(pages.map(({ signals }) => signals.answers()));
+    expect(pages.map(({ signals }) => slow(signals).length)).toEqual([1, 0, 0, 0, 1]);
+    await Promise.all(pages.map(({ page }) => page.close()));
   }, 60_000);
 });

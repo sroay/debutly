@@ -1,6 +1,6 @@
 import { describeProgress } from "../agent/progress";
 import { coversOf } from "../agent/tester";
-import { EXPECTED, UNCOMPRESSED } from "../detect/findings";
+import { EXPECTED, MAYBE_ENVIRONMENT, UNCOMPRESSED } from "../detect/findings";
 import { headline } from "../detect/headline";
 import type { Finding, Session, Tester } from "../types";
 import { plain } from "./text";
@@ -65,7 +65,7 @@ export function nextStep(f: Finding): string {
     case "dead_control":
       return "Connect it to what it should do, or show that it worked (a message, a changed label).";
     case "live_link":
-      return "Make the link relative, or build it from the site's own address setting.";
+      return "Make the address relative, or build it from the site's own address setting.";
     case "broken_link":
       return "Correct the link's address, or put the page back.";
     case "broken_image":
@@ -78,7 +78,10 @@ export function nextStep(f: Finding): string {
       return "Check on the server who is asking, for the page and for the data behind it.";
     case "reported": {
       const expected = f.detail.split("\n\n").find((part) => part.startsWith(EXPECTED))?.slice(EXPECTED.length);
-      return expected ? `${/^expected\b/i.test(expected) ? "" : EXPECTED}${headline(expected).replace(/[^.!?…]$/, "$&.")}` : "";
+      return [
+        expected ? `${/^expected\b/i.test(expected) ? "" : EXPECTED}${headline(expected).replace(/[^.!?…]$/, "$&.")}` : "",
+        f.detail.includes(MAYBE_ENVIRONMENT) ? "The test environment may be the cause: see below." : "",
+      ].filter(Boolean).join(" ");
     }
     case "api_error":
       return "Find what the server rejected: its error message names it. Make the page show that it failed, and why.";

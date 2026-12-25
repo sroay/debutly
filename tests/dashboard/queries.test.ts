@@ -139,6 +139,13 @@ it("tracks each finding across runs: recurring, new in the latest run, or gone f
   expect(history.at(-1)?.signature).toBe("gone");
 });
 
+it("doesn't compare runs by what an agent noted: each words the same problem its own way", async () => {
+  await seedRun("acme", "2026-10-02T10:00:00Z", [finding("reported:/a:1", { kind: "reported" }), finding("measured")]);
+  const by = Object.fromEntries((await findingHistory(open.db, { app: "acme" })).map((h) => [h.signature, h]));
+  expect(by["reported:/a:1"].compared).toBe(false);
+  expect(by.measured.compared).toBe(true);
+});
+
 it("adds up spend per day and app", async () => {
   await seedRun("acme", "2026-10-01T10:00:00Z", [], 0.05);
   await seedRun("acme", "2026-10-01T20:00:00Z", [], 0.03);

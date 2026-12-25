@@ -18,15 +18,21 @@ const SLOW_ON_SLOW_NETWORK_MS = 15_000;
 const PAGE_WAIT_MS = 30_000;
 const PAGE_WAIT_SLOW_NETWORK_MS = 90_000;
 const ANSWER_WAIT_MS = 15_000;
-/** An answer that has begun but not ended (a streamed reply, a connection kept open) is followed until the page's words stand still this long. */
+/** An answer that has begun but not ended (a streamed reply, a connection kept open) is followed until the page's words stand still this long, within the same wait. */
 const STILL_MS = 4_000;
-const STREAM_WAIT_MS = 60_000;
 
 const TEXT_LENGTH = "document.body ? document.body.textContent.length : 0";
-/** Whether the page shows a person that it is busy: a spinner, a bar, a placeholder or words like "Saving…". */
+/**
+ * Whether the page shows a person that it is busy: a spinner or placeholder that keeps moving, a bar
+ * without a value, or words like "Saving…". A name alone won't do: "file-uploader" has "loader" in it,
+ * and a wrapper keeps its name around what has loaded, so one with text in it isn't a spinner.
+ */
 const SHOWS_WAITING = `(() => {
-  const busy = document.querySelectorAll('[aria-busy="true"], [role="progressbar"], [class*="spin" i], [class*="loader" i], [class*="loading" i], [class*="skeleton" i]');
-  if ([...busy].some((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) return true;
+  const inSight = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const moves = (e) => !e.textContent.trim() && (e.querySelector('[repeatCount="indefinite"]') ||
+    e.getAnimations({ subtree: true }).some((a) => a.effect && a.effect.getTiming().iterations === Infinity));
+  if ([...document.querySelectorAll('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow])')].some(inSight)) return true;
+  if ([...document.querySelectorAll('[class*="spin" i], [class*="loader" i], [class*="loading" i], [class*="skeleton" i]')].some((e) => inSight(e) && moves(e))) return true;
   return /\\b(please wait|(loading|saving|sending|submitting|processing|creating|updating|working)\\b[^\\n]{0,30}(\\.\\.\\.|…))|^(loading|saving)$/im.test(document.body ? document.body.innerText : '');
 })()`;
 
@@ -61,6 +67,8 @@ export class SignalCollector {
   private readonly waiting = new Map<Request, { since: number; begun: boolean }>();
   /** Addresses that never answered in time (a long poll): not waited for again. */
   private readonly endless = new Set<string>();
+  /** Addresses whose answer began and stayed open (a live feed): the next one is waited for, but not followed to its end. */
+  private readonly feeds = new Set<string>();
   private readonly slowAnswers = new Set<string>();
   private sent = 0;
   private timing?: { slowNetwork: boolean };
@@ -199,7 +207,7 @@ export class SignalCollector {
       const open = [...this.waiting].filter(([r]) => !this.endless.has(addressOf(r.url())));
       const answer = open.some(([, a]) => !a.begun) && passed < ANSWER_WAIT_MS;
       let streaming = false;
-      if (!page && !answer && open.some(([, a]) => a.begun) && passed < STREAM_WAIT_MS) {
+      if (!page && !answer && open.some(([r, a]) => a.begun && !this.feeds.has(addressOf(r.url()))) && passed < ANSWER_WAIT_MS) {
         const now = (await this.page.evaluate(TEXT_LENGTH).catch(() => words)) as number;
         if (now !== words) changedAt = Date.now();
         words = now;
@@ -209,13 +217,13 @@ export class SignalCollector {
       if (shouldStop && look % 10 === 9 && (await shouldStop())) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    const unanswered = [...this.waiting].filter(([r, a]) => !a.begun && !this.endless.has(addressOf(r.url())));
+    const open = [...this.waiting].filter(([r]) => !this.endless.has(addressOf(r.url())));
+    const unanswered = open.filter(([, a]) => !a.begun);
     // A page that is ready may keep a request open on purpose, to hear of news: only one that shows it is waiting keeps anyone.
     const shown = unanswered.length > 0 && ((await this.page.evaluate(SHOWS_WAITING).catch(() => false)) as boolean);
-    for (const [r, { since }] of unanswered) {
-      this.endless.add(addressOf(r.url()));
-      if (shown) this.timeAnswer(r, Date.now() - since, false);
-    }
+    if (shown) for (const [r, { since }] of unanswered) this.timeAnswer(r, Date.now() - since, false);
+    // One asked for only just now had no time to end.
+    for (const [r, { since, begun }] of open) if (Date.now() - since >= STILL_MS) (begun ? this.feeds : this.endless).add(addressOf(r.url()));
     if (this.arriving && this.timing) {
       const { request, at } = this.arriving;
       this.arriving = undefined;

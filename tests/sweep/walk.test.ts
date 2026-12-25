@@ -60,7 +60,7 @@ describe("on a job board with more public pages than it opens", () => {
     const signedIn = check.steps.filter((s) => s.reasoning === "Page check, signed in.").map(pathOf);
     expect(signedIn).toEqual(expect.arrayContaining(["/", "/app/home", "/app/saved", "/app/profile", "/my-jobs"]));
     expect(check.steps.length).toBeLessThanOrEqual(40);
-    expect(check.outcomeNote).toMatch(new RegExp(`^${check.steps.length} pages opened, signed out and signed in \\(20 and ${check.steps.length - 20}\\); \\d+ more were linked but not opened\\.$`));
+    expect(check.outcomeNote).toMatch(new RegExp(`^${check.steps.length} pages opened, signed out and signed in \\(20 and ${check.steps.length - 20}\\); \\d+ more were linked but not opened; 2 links were left alone signed in, as following them may sign out, download or change something\\.$`));
   });
   it("doesn't let one folder's pages keep the others out", () => {
     expect(check.steps.slice(0, 20).map(pathOf)).toContain("/help/guide");
@@ -89,20 +89,119 @@ describe("on a job board with more public pages than it opens", () => {
   });
 });
 
-it("reports a dead link an agent followed as a broken link, not as a guess", async () => {
-  const app = await startSmallApp((path) => (path === "/" ? { body: "<h1>Home</h1>" } : undefined));
+it.each(["/app", "/prices"])("reports a dead link an agent followed as a broken link, not as a guess, %s first", async (first) => {
+  const app = await startSmallApp((path) => (path === "/" ? { body: "<h1>Home</h1>" } : path === "/app" ? { body: `<h1>App</h1>${link("/prices", "Prices")}` } : undefined));
   const dead: InteractiveElement = { id: 1, role: "link", name: "Prices", tag: "a", href: "/prices" };
-  const check = await runSweep({ browser, origin: app.url, persona: checker, state: app.state, stateOf: "a", sessions: [session("a", at(app, "/app", "", {}, [dead]), at(app, "/prices"))] });
-  expect(detectFindings([check]).map((f) => f.title)).toContain(`The link "Prices" on /app leads to a page that doesn't exist`);
+  const steps = (a: App) => (first === "/app" ? [at(a, "/app", "", {}, [dead]), at(a, "/prices")] : [at(a, "/prices"), at(a, "/app", "", {}, [dead])]);
+  const check = await runSweep({ browser, origin: app.url, persona: checker, state: app.state, stateOf: "a", sessions: [session("a", ...steps(app))] });
+  expect(detectFindings([check]).map((f) => f.title).filter((t) => /Prices/.test(t))).toEqual([`The link "Prices" on /app leads to a page that doesn't exist`]);
   await app.close();
 }, 60_000);
 
-it("leaves single records alone when it isn't known whose session it has", async () => {
-  const app = await startSmallApp((path) => (path === "/" || path === "/app" ? { body: "<h1>Home</h1>" } : undefined));
-  await runSweep({ browser, origin: app.url, persona: checker, state: app.state, sessions: [session("a", at(app, "/app"), at(app, "/app/classes/63"))] });
-  const signedIn = app.seen.filter((r) => r.member).map((r) => r.path);
-  expect(signedIn).toContain("/app");
-  expect(signedIn).not.toContain("/app/classes/63");
+it("reports no link to a record the agent deleted itself", async () => {
+  const app = await startSmallApp((path, member) => (path === "/" ? { body: "<h1>Home</h1>" } : path === "/clients" && member ? { body: "<h1>Clients</h1><p>No clients yet</p>" } : undefined));
+  const dana: InteractiveElement = { id: 1, role: "link", name: "Dana", tag: "a", href: "/clients/7" };
+  const check = await runSweep({ browser, origin: app.url, persona: checker, state: app.state, stateOf: "a", sessions: [session("a", at(app, "/clients", "Dana", {}, [dana]), at(app, "/clients/7"), at(app, "/clients"))] });
+  expect(app.seen.filter((r) => r.member).map((r) => r.path)).toContain("/clients/7");
+  expect(detectFindings([check]).map((f) => f.title).filter((t) => /broken|Dana|exist/.test(t))).toEqual([]);
+  await app.close();
+}, 60_000);
+
+it("opens every section of a workspace whose id is in the address", async () => {
+  const sections = ["dashboard", "schedule", "people", "payroll", "chat", "crm"];
+  const app = await startSmallApp((path, member) =>
+    path === "/" ? { body: `<h1>Acme</h1>${link("/login", "Log in")}` } : path === "/login" ? { body: "<h1>Log in</h1>" } : !member ? toLogin : path === "/w/12/payroll" ? { status: 500 } : { body: `<h1>Hi</h1>${sections.map((s) => link(`/w/12/${s}`, s)).join("")}${link("/w/12/orders/5/ship", "OK")}` },
+  );
+  const check = await runSweep({ browser, origin: app.url, persona: checker, state: app.state, stateOf: "a", sessions: [session("a", at(app, "/w/12/dashboard"))] });
+  const opened = app.seen.filter((r) => r.member).map((r) => r.path);
+  expect(opened).toEqual(expect.arrayContaining(sections.map((s) => `/w/12/${s}`)));
+  expect(opened).not.toContain("/w/12/orders/5/ship");
+  expect(detectFindings([check]).map((f) => f.title)).toContain(`The link "payroll" on /w/:id/dashboard leads to an error (HTTP 500)`);
+  await app.close();
+}, 60_000);
+
+describe("signed out, on the pages agents had open", () => {
+  const logOut: InteractiveElement = { id: 9, role: "link", name: "Log out", tag: "a", href: "/logout" };
+  const lines = "Record\nDana Fields\nBorn 1 May 1980\nAllergic to penicillin";
+  const record = lines.split("\n").map((l) => `<p>${l}</p>`).join("");
+  const opens = async (answer: Parameters<typeof startSmallApp>[0], path: string, text = lines) => {
+    const app = await startSmallApp(answer);
+    const check = await runSweep({ browser, origin: app.url, persona: checker, sessions: [session("a", at(app, path, text, {}, [logOut]))] });
+    await app.close();
+    return detectFindings([check]).map((f) => f.title).filter((t) => /without signing in/.test(t));
+  };
+  it("finds a record's page, and one below a language, though others there are public", async () => {
+    expect(await opens((path) => (path === "/" ? { body: "<h1>Clinic</h1>" } : path === "/patients/12/record" ? { body: record + link("/logout", "Log out") } : undefined), "/patients/12/record")).toEqual(["/patients/:id/record opens without signing in"]);
+    expect(await opens((path) => (path === "/" ? { body: `<h1>Clinic</h1>${link("/en/login", "Log in")}${link("/en/pricing", "Pricing")}` } : path === "/en/clients" ? { body: record + link("/logout", "Log out") } : path.startsWith("/en/") ? { body: "<h1>Hi</h1>" } : undefined), "/en/clients")).toEqual(["/en/clients opens without signing in"]);
+  }, 60_000);
+  it("says nothing about an app's frame whose data is refused", async () => {
+    const nav = ["Home", "Clients", "Invoices", "Reports"];
+    const shell = `${nav.map((n) => `<p>${n}</p>`).join("")}<button>Log out</button><p id="d"></p><script>fetch("/api/x").then((r) => (d.textContent = r.ok ? "Dana" : "Something went wrong"))</script>`;
+    const app = (status: number) => opens((path) => (path === "/" ? { body: "<h1>Acme</h1>" } : path === "/app" ? { body: shell } : path === "/api/x" ? { status, body: "{}" } : undefined), "/app", [...nav, "Log out", "Dana"].join("\n"));
+    expect(await app(401)).toEqual([]);
+    expect(await app(200)).toEqual(["/app opens without signing in"]);
+  }, 60_000);
+});
+
+it("opens no agent's addresses signed in when it isn't known whose session it has", async () => {
+  const app = await startSmallApp((path) => (path === "/" || path === "/home" ? { body: "<h1>Home</h1>" } : undefined));
+  const theirs: InteractiveElement = { id: 1, role: "link", name: "Bob's studio", tag: "a", href: "/w/bobs-studio" };
+  const check = await runSweep({ browser, origin: app.url, persona: checker, state: app.state, sessions: [session("b", at(app, "/home", "", {}, [theirs]), at(app, "/w/bobs-studio"))] });
+  expect(app.seen.filter((r) => r.member).map((r) => r.path)).not.toContain("/w/bobs-studio");
+  expect(detectFindings([check]).map((f) => f.title).filter((t) => /studio/.test(t))).toEqual([]);
+  await app.close();
+}, 60_000);
+
+it("doesn't report public pages an agent found by searching once signed in, nor a job it posted beside them", async () => {
+  const job = (n: string) => `<h1>${n} developer</h1><p>Berlin</p><p>Full time</p><p>Apply by Friday</p>`;
+  const app = await startSmallApp((path, member) => {
+    if (path === "/") return { body: `<h1>Jobs</h1><form action="/search"><input name="q"><button>Search</button></form>${link("/jobs/java-berlin", "Java")}${link("/login", "Log in")}` };
+    if (path === "/login") return { body: "<h1>Log in</h1>" };
+    if (path === "/search") return { body: `<h1>Results</h1><p>1 job found</p><p>Sorted by date</p><p>All cities</p>${link("/jobs/rust-munich", "Rust developer")}` };
+    if (path.startsWith("/jobs/")) return { body: job(path.slice(6)) };
+    return path === "/dashboard" ? (member ? { body: "<h1>Hi</h1>" } : toLogin) : undefined;
+  });
+  const title: InteractiveElement = { id: 1, role: "input:text", name: "Title", tag: "input" };
+  const seen = (n: string) => `${n} developer\nBerlin\nFull time\nApply by Friday`;
+  const check = await runSweep({
+    browser, origin: app.url, persona: checker, state: app.state, stateOf: "a",
+    sessions: [session("a", at(app, "/dashboard", "Hi"), at(app, "/search", "Results\n1 job found\nSorted by date\nAll cities"), at(app, "/jobs/rust-munich", seen("rust-munich")), at(app, "/post", "", { action: { type: "fill", id: 1, text: "go-hamburg developer" } }, [title]), at(app, "/jobs/go-hamburg", seen("go-hamburg")))],
+  });
+  expect(app.seen.some((r) => r.path === "/search" && !r.member)).toBe(true); // it did look
+  expect(detectFindings([check]).map((f) => f.title).filter((t) => /without signing in/.test(t))).toEqual([]);
+  await app.close();
+}, 60_000);
+
+it("goes on signed in when a page that opened once leads elsewhere the second time", async () => {
+  let welcomed = false;
+  const toHome: Reply = { status: 303, headers: { location: "/home" } };
+  const app = await startSmallApp((path, member) => {
+    if (path === "/") return { body: `<h1>Acme</h1>${link("/login", "Log in")}` };
+    if (path === "/login") return { body: "<h1>Log in</h1>" };
+    if (!member) return toLogin;
+    if (path === "/welcome") {
+      if (welcomed) return toHome;
+      welcomed = true;
+      return { body: "<h1>Welcome</h1>" };
+    }
+    if (path === "/app") return toHome;
+    if (path === "/home") return { body: `<h1>Home</h1>${link("/reports", "Reports")}${link("/bad", "Bad")}` };
+    return path === "/reports" ? { body: "<h1>Reports</h1>" } : undefined;
+  });
+  const check = await runSweep({ browser, origin: app.url, persona: checker, state: app.state, stateOf: "a", sessions: [session("a", at(app, "/welcome"), at(app, "/app"), at(app, "/home"))] });
+  expect(check.steps.map(pathOf)).toEqual(expect.arrayContaining(["/reports", "/bad"]));
+  expect(check.outcomeNote).not.toMatch(/signed the page check out/);
+  expect(detectFindings([check]).map((f) => f.title)).toContain(`The link "Bad" on /home leads to a page that doesn't exist`);
+  await app.close();
+}, 60_000);
+
+it("opens nothing signed in that changes data", async () => {
+  const changes = ["/account/close", "/invoices/7/refund", "/cart/clear", "/cart/add/blue-shirt", "/reset-demo"];
+  const app = await startSmallApp((path, member) => (path === "/" ? { body: `<h1>Acme</h1>${link("/me", "Me")}` } : path === "/login" ? { body: "<h1>Log in</h1>" } : !member ? toLogin : { body: `<h1>Me</h1>${changes.map((p) => link(p, p.slice(1).replace(/[-/]/g, " "))).join("")}${link("/clients/new", "Add client")}` }));
+  await runSweep({ browser, origin: app.url, persona: checker, state: app.state, stateOf: "a" });
+  const opened = app.seen.filter((r) => r.member).map((r) => r.path);
+  expect(opened).toEqual(expect.arrayContaining(["/me", "/clients/new"]));
+  expect(opened.filter((p) => changes.includes(p))).toEqual([]);
   await app.close();
 }, 60_000);
 

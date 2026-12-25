@@ -4,6 +4,10 @@ import { headline, sentences } from "../../src/detect/headline";
 it("ends a title only where the sentence ends", () => {
   expect(headline('The page says "Oops! Try again" after saving an invoice')).toBe('The page says "Oops! Try again" after saving an invoice');
   expect(headline("Pricing shows $19 vs. $15 at checkout")).toBe("Pricing shows $19 vs. $15 at checkout");
+  expect(headline("Invoice No. A12 is missing. Seen twice.")).toBe("Invoice No. A12 is missing");
+  expect(headline("Room Nr. B is listed twice")).toBe("Room Nr. B is listed twice");
+  expect(headline("Is it saved? No. Reloading empties the form")).toBe("Is it saved?");
+  expect(sentences("Asked to save: No. Reloading empties it.")).toHaveLength(2);
   expect(headline("Emails break, e.g. Anna's address. Seen twice.")).toBe("Emails break, e.g. Anna's address");
   expect(headline("Paging skips a class. Page 1 ends with 'Core Pilates'.")).toBe("Paging skips a class");
   expect(headline("The landing page says 'Free for 30 days. No card needed.' The dashboard says 14.")).toBe("The landing page says 'Free for 30 days. No card needed.'");

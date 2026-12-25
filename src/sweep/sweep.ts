@@ -7,10 +7,10 @@ import { atSize, overflow } from "../browser/reflow";
 import { settle } from "../browser/settle";
 import { SignalCollector } from "../browser/signals";
 import type { BrowserState } from "../persona/inclusion";
-import type { InteractiveElement, Observation, Persona, Session, Step } from "../types";
+import type { Observation, Persona, Session, Step } from "../types";
 import { checksOf, isSessionCookie, pageFacts, saysNotFound, settingChecks, showsTheSame, type Check } from "./checks";
 import { coveredControl } from "./covered";
-import { ONE_USE, onlyShows } from "./links";
+import { onlyShows, safeForStranger, signsOut, workspaceIn, worksOnce } from "./links";
 
 const MAX_PAGES = 40;
 /** Of those, how many as a stranger when there is a session to go in with: a site's articles used up all 40. */
@@ -34,7 +34,7 @@ export interface SweepOptions {
   sessions?: Session[];
   /** A signed-in agent's cookies and storage. */
   state?: BrowserState;
-  /** Whose they are: signed in, only addresses this agent had open are opened, as others' records aren't its to see. */
+  /** Its id: signed in, only addresses this agent had open are opened, as others' records aren't its to see. */
   stateOf?: string;
   shouldStop?: () => Promise<boolean> | boolean;
   onStep?: (step: Step) => Promise<void> | void;
@@ -47,49 +47,75 @@ interface Target {
 }
 
 const pathOf = (url: string) => (URL.canParse(url) ? new URL(url).pathname : url);
+/** With its site, as an app may send people to another one to sign in. */
+const placeOf = (url: string) => (URL.canParse(url) ? new URL(url).origin + new URL(url).pathname : url);
 const folderOf = (path: string) => path.replace(/\/$/, "").split("/").slice(0, -1).join("/");
+/** The folder of records like this one: /jobs for /jobs/cook-in-hamburg. None at the top, nor below a language (/en/clients). */
+const recordsIn = (path: string) => folderOf(pageKind(path)).replace(/^\/[a-z]{2}(-[a-z]{2})?(?=\/|$)/i, "");
 
-/** The links within the app on a page, and whether following each only shows a page. */
-const linksOf = (o: Observation) =>
-  o.elements.flatMap((e) => (e.href?.startsWith("/") ? [{ to: e.href.split(/[?#]/)[0], text: e.name || e.ax?.name || "", shows: onlyShows(e.href, e.name, e.ax?.name, e.icon) }] : []));
+/** The links within the app on a page, and whether to follow each. */
+const linksOf = (o: Observation, follow: typeof onlyShows = onlyShows) =>
+  o.elements.flatMap((e) => (e.href?.startsWith("/") ? [{ to: e.href.split(/[?#]/)[0], text: e.name || e.ax?.name || "", shows: follow(e.href, e.name, e.ax?.name, e.icon) }] : []));
 
 /** Addresses on the app that agents had open, with what they saw there last. */
 export function pagesSeen(sessions: Session[], origin: string): Map<string, string> {
   const seen = new Map<string, string>();
   for (const s of sessions) {
     for (const { observation: o } of s.steps) {
-      if (!URL.canParse(o.url) || new URL(o.url).origin !== origin || ONE_USE.test(o.url)) continue;
+      if (!URL.canParse(o.url) || new URL(o.url).origin !== origin || worksOnce(o.url)) continue;
       seen.set(new URL(o.url).pathname, o.text);
     }
   }
   return seen;
 }
 
-/** Shorter ones ("yes", "20") are on many pages. */
-const TELLING_CHARS = 5;
-/** What an agent put in that is its own: a name, an address, a sentence. Not what it searched for, nor one common word. */
-const isOwn = (text: string, field: InteractiveElement | undefined) =>
-  text.trim().length >= TELLING_CHARS && /@|\S\s+\S/.test(text.trim()) && !(field && /search|find|filter|keyword/i.test(`${field.role} ${field.name}`));
+const signOutOn = (o: Observation) => o.elements.find((e) => !e.offscreen && signsOut(e.name, e.ax?.name));
+
+const EMAIL = /^\S+@\S+\.\S+$/;
+/** Shorter ones ("yes", "20"), and single words, are on many pages. */
+const isRecordText = (text: string) => text.length >= 5 && /\S\s+\S/.test(text);
+/** The only field of its page, or one that says so: labels come in every language, and some ask "What are you looking for?". */
+const maySearch = ({ elements }: Observation, id: number) => {
+  const field = elements.find((e) => e.id === id);
+  return elements.filter((e) => /^(input|textarea|select)$/.test(e.tag)).length < 2 || (!!field && /search|find|filter|keyword/i.test(`${field.role} ${field.name}`));
+};
+/** Whether an address carries what was typed, as a search's results do. */
+const asksFor = (url: string, text: string) => URL.canParse(url) && [...new URL(url).searchParams.values()].some((v) => v.includes(text));
+
+export interface StrangerFacts {
+  origin: string;
+  /** Pages that turned a stranger away, and those one got to. */
+  refused: { has(path: string): boolean };
+  publicPages: { has(path: string): boolean };
+  /** False when what members write there is for everyone, as beside public jobs. */
+  typedTells?: boolean;
+  /** False when everyone is offered to sign out. */
+  signOutTells?: boolean;
+  /** The page asked for its data and was refused: only its empty frame is open. */
+  dataRefused?: boolean;
+}
 
 /**
- * Why a page belongs to those who have signed in, or undefined when nothing says so. Coming to it
- * only as an agent doesn't: "check your email" comes before signing in, and was reported as open to
- * strangers (2026-12-25). It is private when agents only came to it after a page that turned a
- * stranger away, or when it shows a stranger what an agent put in there (or anywhere, in an app
- * that turns nobody away).
+ * What a page shows a stranger that it shouldn't, or undefined when nothing on it says so: what an
+ * agent typed that is its own (its address, or a record it made on members' pages), or the app as
+ * only members get it. That agents came to it after signing in says nothing: public jobs were reported.
  */
-export function whyPrivate(path: string, shown: string, refused: ReadonlySet<string>, sessions: Session[], origin: string): string | undefined {
-  const isRefused = (url: string) => URL.canParse(url) && new URL(url).origin === origin && refused.has(new URL(url).pathname);
-  const own = sessions.flatMap(({ steps }) => {
-    const inside = refused.size ? steps.findIndex((s) => isRefused(s.observation.url)) : 0;
-    return steps.flatMap(({ action, observation }, i) => (action.type === "fill" && inside >= 0 && i >= inside && isOwn(action.text, observation.elements.find((e) => e.id === action.id)) ? [action.text.trim()] : []));
-  });
-  if (own.some((t) => shown.includes(t))) return "It shows a stranger what an agent had typed in";
-  const visits = sessions.flatMap(({ steps }) => {
-    const first = steps.findIndex((s) => URL.canParse(s.observation.url) && new URL(s.observation.url).origin === origin && pathOf(s.observation.url) === path);
-    return first < 0 ? [] : [steps.slice(0, first).some((s) => isRefused(s.observation.url))];
-  });
-  return visits.length > 0 && visits.every(Boolean) ? "Agents came to this page only after signing in" : undefined;
+export function shownToStranger(page: Observation, sessions: Session[], { origin, refused, publicPages, typedTells = true, signOutTells = true, dataRefused }: StrangerFacts): string | undefined {
+  const at = (o: Observation, paths: { has(path: string): boolean }) => URL.canParse(o.url) && new URL(o.url).origin === origin && paths.has(pathOf(o.url));
+  const inside = (o: Observation) => (signOutTells && !!signOutOn(o)) || at(o, refused);
+  for (const { steps } of typedTells ? sessions : []) {
+    const signedIn = steps.findIndex((s) => inside(s.observation));
+    for (const [i, { action, observation }] of steps.entries()) {
+      if (action.type !== "fill") continue;
+      const text = action.text.trim();
+      const record = signedIn >= 0 && i >= signedIn && isRecordText(text) && !at(observation, publicPages) && !maySearch(observation, action.id);
+      if (!(record || EMAIL.test(text)) || !page.text.includes(text) || steps.slice(i + 1).some((s) => asksFor(s.observation.url, text))) continue;
+      // Not its own when the app had shown it before, as a demo account's address.
+      if (!steps.slice(0, i + 1).some((s) => s.observation.text.includes(text))) return `It shows a stranger "${text.slice(0, 60)}", which an agent had typed in`;
+    }
+  }
+  const out = signOutTells && !dataRefused ? signOutOn(page) : undefined;
+  return out && `It shows a stranger "${out.name || out.ax?.name}", as if they had signed in`;
 }
 
 /**
@@ -104,17 +130,32 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
   const made = new Set<string>();
   /** Pages a stranger got to by links, with what they said. */
   const publicPages = new Map<string, string>();
-  /** The kinds of page those are, and every kind they link to, opened or not. */
+  /** The kinds of page they link to, opened or not. */
   const publicKinds = new Set<string>();
-  /** Pages that sent a stranger elsewhere, or answered that they may not see them. */
-  const refused = new Set<string>();
+  /** Folders of theirs (/jobs): what an agent added there may be for everyone too. */
+  const publicFolders = new Set<string>();
+  /** A public page offers to sign out, so that says nothing about who a page is for. */
+  let signOutForAll = false;
+  /** Pages that sent a stranger elsewhere, or answered that they may not see them, and where the stranger ended up. */
+  const refused = new Map<string, string>();
   /** Links that turned a stranger away: to be tried again signed in. */
   const retry: Target[] = [];
   /** Linked, but not opened for want of room. */
   const left = new Set<string>();
+  /** Linked signed in, but not followed for what it might do. */
+  const mayAct = new Set<string>();
+  /** What all pages of a workspace have before them (/w/12), left out when judging what an address does. */
+  const workspaces = new Set<string>();
   const count = { out: 0, in: 0 };
   let stopped = false;
   let signedOutEarly = false;
+
+  const inWorkspace = (href: string) => href.slice([...workspaces].find((w) => href.startsWith(`${w}/`))?.length ?? 0);
+  const showsMember = (href: string, ...names: (string | undefined)[]) => onlyShows(inWorkspace(href), ...names);
+  const learnWorkspace = (o: Observation) => {
+    const found = workspaceIn(linksOf(o).map((l) => l.to));
+    if (found) workspaces.add(found);
+  };
 
   const record = async (page: Page, observation: Observation, signals: SignalCollector, at: { signedIn: boolean; reasoning: string; checks: Check[]; linked: boolean; turnedAway?: boolean }) => {
     const index = steps.length;
@@ -178,8 +219,10 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     const folders = new Map<string, number>();
     const sessionCookies = async () => (await context.cookies(o.origin)).map((c) => c.name).filter(isSessionCookie);
     const held = signedIn ? await sessionCookies() : [];
-    /** A page strangers are turned away from that opened: as long as it does, the session is good. */
-    let proof: string | undefined;
+    /** Agents' addresses that didn't open, with the answer: broken links only once a page here links to them, as agents delete things. */
+    const lost = new Map<string, number>();
+    /** Pages strangers are turned away from that opened: the session was good. */
+    const proofs: string[] = [];
     let opened = 0;
     let signedOut = false;
     while (queue.length) {
@@ -209,12 +252,12 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
       if (signedIn) {
         const now = held.length ? await sessionCookies() : [];
         const cookiesGone = held.length > 0 && !held.some((name) => now.includes(name));
-        if (cookiesGone || (proof && (turnedAway || elsewhere) && !(await stillOpens(context, proof)))) {
+        if (cookiesGone || (proofs.length && (turnedAway || elsewhere) && (await allTurnAway(context, proofs)))) {
           signals.drain();
           signedOut = true;
           break;
         }
-        if (response && status < 400 && !elsewhere && refused.has(path)) proof ??= path;
+        if (response && status < 400 && !elsewhere && refused.has(path)) proofs.push(path);
       }
       if (!URL.canParse(page.url()) || new URL(page.url()).origin !== o.origin) {
         signals.drain();
@@ -231,31 +274,42 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
       const checks: Check[] = [];
       const missing = status === 404 || status === 410 || (status < 400 && saysNotFound(observation.title, facts));
       // A link that turns people away is only broken for someone known to be signed in.
-      const expected = turnedAway && !(proof && status !== 429);
-      if (target.from && !expected && (missing || status >= 400)) {
-        checks.push({
-          kind: "check", check: "broken_link", url: new URL(target.from.path, o.origin).href, subject: target.path,
-          title: `The link "${target.from.text || target.path}" on ${target.from.path} leads to ${missing ? "a page that doesn't exist" : `an error (HTTP ${status})`}`,
-          detail: `It goes to ${target.path}, which ${status >= 400 ? `answers HTTP ${status}` : "says it wasn't found"}.`,
-        });
+      const expected = turnedAway && !(proofs.length && status !== 429);
+      const broken = (from: NonNullable<Target["from"]>, to: string, code: number): Check => ({
+        kind: "check", check: "broken_link", url: new URL(from.path, o.origin).href, subject: to,
+        title: `The link "${from.text || to}" on ${from.path} leads to ${code < 400 || code === 404 || code === 410 ? "a page that doesn't exist" : `an error (HTTP ${code})`}`,
+        detail: `It goes to ${to}, which ${code >= 400 ? `answers HTTP ${code}` : "says it wasn't found"}.`,
+      });
+      if (!expected && (missing || status >= 400)) {
+        if (target.from) checks.push(broken(target.from, target.path, status));
+        else lost.set(target.path, status);
       }
       if (!missing && status < 400) {
         checks.push(...checksOf(facts, page.url(), path), ...(await phoneChecks(page, path)));
         if (steps.length === 0 && response) checks.push(...settingChecks({ url: page.url(), headers: await response.allHeaders().catch(() => ({})), cookies: [], missingPage: await missingPage(context) }));
       }
-      const links = linksOf(observation);
+      if (signedIn) learnWorkspace(observation);
+      const links = linksOf(observation, signedIn ? showsMember : safeForStranger);
+      if (!missing && status < 400) for (const { to, text } of links) if (lost.has(to)) checks.push(broken({ path, text }, to, lost.get(to)!));
       if (!signedIn) {
         if (turnedAway) retry.push(target);
         else publicPages.set(path, observation.text);
-        if (elsewhere || (turnedAway && status !== 429)) refused.add(target.path);
-        if (!turnedAway) for (const to of [path, ...links.map((l) => l.to)]) publicKinds.add(pageKind(to));
+        if (elsewhere || (turnedAway && status !== 429)) refused.set(target.path, placeOf(page.url()));
+        if (!turnedAway) {
+          for (const to of links.map((l) => l.to)) publicKinds.add(pageKind(to));
+          if (recordsIn(path)) publicFolders.add(recordsIn(path));
+          signOutForAll ||= !!signOutOn(observation);
+        }
       }
       opened++;
       left.delete(target.path);
       await record(page, observation, signals, { signedIn, reasoning: signedIn ? "Page check, signed in." : "Page check, signed out.", checks, linked: !!target.from || target.path === "/", turnedAway: expected });
       if (missing || status >= 400) continue;
       for (const { to, text, shows } of links) {
-        if (!shows) continue;
+        if (!shows) {
+          if (signedIn) mayAct.add(to);
+          continue;
+        }
         const from = { path, text };
         const waiting = queued.get(to);
         if (waiting) waiting.from ??= from;
@@ -271,13 +325,21 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     return !signedOut;
   };
 
-  /** Whether a page still comes up at its own address, looked at beside the one being checked. */
-  const stillOpens = async (context: BrowserContext, path: string) => {
+  /**
+   * Whether pages that opened now all turn it away as they did the stranger: signed out. One that
+   * only leads elsewhere, as a welcome page does the second time, isn't enough.
+   */
+  const allTurnAway = async (context: BrowserContext, paths: string[]) => {
     const page = await context.newPage();
     try {
-      const opened = await open(page, path);
-      await settle(page);
-      return (opened?.response?.status() ?? 0) < 400 && pathOf(page.url()) === path;
+      for (const path of paths) {
+        const opened = await open(page, path);
+        await settle(page);
+        const status = opened?.response?.status() ?? 0;
+        const sentAway = !!opened?.response && pathOf(page.url()) !== path && placeOf(page.url()) === refused.get(path);
+        if (status !== 401 && status !== 403 && !sentAway) return false;
+      }
+      return true;
     } finally {
       await page.close();
     }
@@ -304,30 +366,32 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
       }),
     );
 
-  /** Opened as a stranger: pages only agents who had signed in came to. */
+  /** Opens, as a stranger, the pages agents had open that nothing public leads to. */
   const tryPrivate = async (context: BrowserContext) => {
     const page = await context.newPage();
     const signals = new SignalCollector(page);
-    const paths = [...pagesSeen(o.sessions ?? [], o.origin)].filter(([path]) => !publicPages.has(path) && !publicKinds.has(pageKind(path)) && onlyShows(path) && !linkedPublicly(path));
+    const paths = [...pagesSeen(o.sessions ?? [], o.origin)].filter(([path]) => !publicPages.has(path) && !publicKinds.has(pageKind(path)) && safeForStranger(path) && !linkedPublicly(path));
     const kinds = new Set<string>();
-    const opens: { path: string; text: string; shown: string }[] = [];
+    const opens: { path: string; text: string; shown: Observation; dataRefused: boolean }[] = [];
     for (const [path, text] of paths) {
       const kind = pageKind(path);
       if (kinds.size >= MAX_PRIVATE || kinds.has(kind) || (await o.shouldStop?.())) continue;
       kinds.add(kind);
+      signals.mark();
       const opened = await open(page, path);
+      await signals.answers(o.shouldStop);
       await settle(page);
+      const dataRefused = signals.drain().some((s) => s.kind === "http_error" && (s.status === 401 || s.status === 403));
       if (!opened?.response) continue;
       // Sent to sign in, refused, or shown something else: as it should be.
-      if (opened.response.status() >= 400 || pathOf(page.url()) !== path) refused.add(path);
+      if (opened.response.status() >= 400 || pathOf(page.url()) !== path) refused.set(path, placeOf(page.url()));
       else {
-        const shown = (await observe(page).catch(() => undefined))?.text;
-        if (shown && showsTheSame(text, shown)) opens.push({ path, text, shown });
+        const shown = await observe(page).catch(() => undefined);
+        if (shown && showsTheSame(text, shown.text)) opens.push({ path, text, shown, dataRefused });
       }
     }
-    signals.drain();
-    for (const { path, text, shown } of opens) {
-      const why = whyPrivate(path, shown, refused, o.sessions ?? [], o.origin);
+    for (const { path, text, shown, dataRefused } of opens) {
+      const why = shownToStranger(shown, o.sessions ?? [], { origin: o.origin, refused, publicPages, typedTells: !publicFolders.has(recordsIn(path)), signOutTells: !signOutForAll, dataRefused });
       if (!why || (await o.shouldStop?.())) continue;
       signals.mark();
       const opened = await open(page, path);
@@ -343,7 +407,7 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
         continue;
       }
       await record(page, observation, signals, {
-        signedIn: false, linked: false, reasoning: "Page check, signed out, on a page only signed-in agents had come to.",
+        signedIn: false, linked: false, reasoning: "Page check, signed out, on a page agents had open.",
         checks: [{ kind: "check", check: "open_page", url: page.url(), subject: pageKind(path), title: `${path} opens without signing in`, detail: `${why}, and no public page links to it. A browser that never signed in shows most of the same content there. If it isn't meant to be public, the page or the data behind it has no check of who is asking.` }],
       });
     }
@@ -352,20 +416,16 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
 
   /** Where to go signed in: what this agent had open, and what turned a stranger away. */
   const memberStarts = (): Target[] => {
-    const mine = (o.sessions ?? []).filter((s) => !o.stateOf || s.agentId === o.stateOf);
-    const linked = new Map<string, Target["from"]>();
-    const acts = new Set<string>();
-    for (const { observation } of mine.flatMap((s) => s.steps)) {
-      for (const { to, text, shows } of linksOf(observation)) {
-        if (!shows) acts.add(to);
-        else if (!linked.has(to)) linked.set(to, { path: pathOf(observation.url), text });
-      }
-    }
+    const mine = (o.sessions ?? []).filter((s) => s.agentId === o.stateOf);
+    const looks = mine.flatMap((s) => s.steps.map((step) => step.observation));
+    for (const look of looks) learnWorkspace(look);
+    const links = looks.flatMap((look) => linksOf(look, showsMember));
+    const plain = new Set(links.filter((l) => l.shows).map((l) => l.to));
+    const acts = new Set(links.filter((l) => !l.shows && !plain.has(l.to)).map((l) => l.to));
     const tried = new Set(["/", ...retry.map((t) => t.path)]);
     const seen = [...pagesSeen(mine, o.origin).keys()]
-      // Without knowing whose session it is, one record's page may be another account's.
-      .filter((path) => !tried.has(path) && (o.stateOf || pageKind(path) === path) && onlyShows(path) && (linked.has(path) || !acts.has(path)))
-      .map((path) => ({ path, from: linked.get(path) }));
+      .filter((path) => !tried.has(path) && showsMember(path) && !acts.has(path))
+      .map((path) => ({ path }));
     // Last what turned a stranger away: by then it is known whether the session is good.
     return [...seen, ...retry.filter((t) => t.path !== "/")];
   };
@@ -390,9 +450,11 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
   } finally {
     await stranger.close();
   }
+  for (const step of steps) mayAct.delete(pathOf(step.observation.url));
   const pages = [
     `${steps.length} page${steps.length === 1 ? "" : "s"} opened, ${o.state ? `signed out and signed in (${count.out} and ${count.in})` : "signed out only"}`,
     ...(left.size ? [`${left.size} more ${left.size === 1 ? "was" : "were"} linked but not opened`] : []),
+    ...(mayAct.size ? [`${mayAct.size} ${mayAct.size === 1 ? "link was" : "links were"} left alone signed in, as following ${mayAct.size === 1 ? "it" : "them"} may sign out, download or change something`] : []),
     ...(signedOutEarly ? ["the app signed the page check out, so it stopped looking at signed-in pages there"] : []),
   ].join("; ");
   return { agentId: o.persona.id, personaName: o.persona.name, goal: "", steps, outcome: stopped ? "cancelled" : "success", outcomeNote: stopped ? `run cancelled after ${pages}` : `${pages}.` };

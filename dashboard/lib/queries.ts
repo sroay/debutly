@@ -266,6 +266,8 @@ export interface FindingHistory {
   lastSeen: Date;
   lastRunId: string;
   status: FindingStatus;
+  /** Whether being new, recurring or gone says anything: agents word the same problem differently in each run. */
+  compared: boolean;
 }
 
 /** Every finding across runs, by app: how often it turns up, and whether the latest run still has it. */
@@ -318,6 +320,7 @@ export async function findingHistory(db: Db, o: { app?: string } = {}): Promise<
         lastSeen: r.lastSeen,
         lastRunId: r.lastRunId,
         status: !inLatest ? "absent" : r.runsSeen === 1 && r.firstSeen.getTime() >= latest ? "new" : "recurring",
+        compared: r.kind !== "reported",
       };
     })
     .sort(

@@ -89,12 +89,14 @@ export default async function Findings(props: { searchParams: Promise<{ app?: st
                   </td>
                   <td>{appLabel(f.app)}</td>
                   <td>
-                    <span className={`chip ${STATUS[f.status].tone}`} title={STATUS[f.status].hint}>
-                      {STATUS[f.status].label}
-                    </span>
+                    {f.compared && (
+                      <span className={`chip ${STATUS[f.status].tone}`} title={STATUS[f.status].hint}>
+                        {STATUS[f.status].label}
+                      </span>
+                    )}
                   </td>
                   <td className="num">
-                    {f.runsSeen} of {f.runsSince} runs
+                    {f.compared && `${f.runsSeen} of ${f.runsSince} runs`}
                   </td>
                   <td>
                     <When date={f.lastSeen} />

@@ -49,14 +49,17 @@ const VERY_SLOW_MS = 30_000;
 // "no" and "API key", and the variable it wants.
 const MISSING_KEY =
   /no (?:[\w-]+ ){0,2}api[ _-]?key|api[ _-]?key (?:is )?(?:not set|missing|not configured|required)|no ai api configured|not configured|configure [a-z0-9_]*key\b|\bset [a-z0-9]+_[a-z0-9_]*key\b|\b[a-z0-9]+_api_key (?:is )?(?:not set|missing|undefined)/i;
-// How an auth server refuses a sign-in provider it has no keys for.
-const PROVIDER_OFF = /provider is not enabled|unsupported provider|provider (?:is )?(?:disabled|not configured)/i;
+// How an auth server (Supabase's) refuses a sign-in provider it has no keys for.
+const PROVIDER_OFF = /unsupported provider: /i;
 // A web address typed in on its own, as an agent gives its company's site ("https://www.pulsehr.io/").
 const TYPED_SITE = /^(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/?#]\S*)?$/i;
 // How an app says it couldn't get at a site: "Could not read that website", "DNS lookup failed".
 const UNREACHABLE =
   /\b(?:could ?n[o']t|cannot|can't|unable to|failed to) (?:read|reach|fetch|load|access|scrape|crawl|connect|resolve)\b|\bdns\b|enotfound|getaddrinfo|econnrefused|unreachable|timed? ?out\b/i;
 const QUOTE_CHARS = 160;
+/** An error message shorter than this ("Internal Server Error") could be any failure's, unless it names a key or a site. */
+const TELLING_WORDS = 4;
+const NAMES_KEY_OR_SITE = /key\b|\w\.[a-z]{2,}\b/i;
 const SEVERITY_RANK: Record<Severity, number> = { blocker: 0, major: 1, minor: 2 };
 const CONFIDENCE_RANK: Record<Confidence, number> = { high: 0, medium: 1, low: 2 };
 const MISSING_KEY_CAUSE = "missing key: ";
@@ -173,8 +176,8 @@ function fromSignal(signal: Signal): Candidate | null {
       return {
         signature: `live:${pagePath}:${originOf(signal.href)}`,
         kind: "live_link",
-        title: `A link on ${pagePath} leaves the test copy for ${originOf(signal.href)}`,
-        detail: `It leads to ${signal.href}, which looks like the product's own live site. Someone testing here ends up signing up or paying there. Use a relative link, or build the address from a setting that the test copy sets.`,
+        title: `${pagePath} leads out of the test copy to ${originOf(signal.href)}`,
+        detail: `A link, button or redirect there led to ${signal.href}, which looks like the product's own live site. Someone testing here ends up signing up or paying there. Use a relative address, or build it from a setting that the test copy sets.`,
         pagePath,
         severity: BASE_SEVERITY.live_link,
       };
@@ -238,6 +241,8 @@ const NAMED_CONTROLS: Record<string, string> = {
 
 /** Begins the part of a noted problem that says what should have happened; the report's first section quotes it. */
 export const EXPECTED = "Expected: ";
+/** Begins the part of a noted problem that quotes a failure the test environment caused. */
+export const MAYBE_ENVIRONMENT = "The test environment may be the cause: ";
 /** Said of a slow page whose scripts and styles came mostly uncompressed; the report's next step looks for it. */
 export const UNCOMPRESSED = "came uncompressed";
 const kb = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`);
@@ -257,11 +262,10 @@ const reportedSignature = (what: string, pagePath: string) =>
   `reported:${pagePath}:${createHash("sha256").update(what.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()).digest("hex").slice(0, 12)}`;
 
 /** What an agent said was wrong, as a finding of its own; the same thing said by others is merged later. */
-function fromProblem(problem: Problem, s: Session, pagePath: string, environment: { causes: string[]; sure: boolean }): Candidate {
+function fromProblem(problem: Problem, s: Session, pagePath: string, environment: string | undefined): Candidate {
   const what = problem.what.replace(/\s+/g, " ").trim();
   const title = headline(what);
   const who = s.tester ? `the ${s.personaName.toLowerCase()}` : `${s.personaName}, a customer`;
-  const { causes, sure } = environment;
   return {
     signature: reportedSignature(what, pagePath),
     kind: "reported",
@@ -269,12 +273,11 @@ function fromProblem(problem: Problem, s: Session, pagePath: string, environment
     detail: [
       what.replace(/\.$/, "") === title ? "" : what,
       problem.expected ? `${EXPECTED}${problem.expected.replace(/\s+/g, " ").trim()}` : "",
-      causes.length && !sure ? `A request failed just before, and the test environment explains that failure (${causes.join("; ")}). If that is what was seen here, it probably doesn't happen on the real app.` : "",
+      environment ? `${MAYBE_ENVIRONMENT}just before this, it made a request fail with "${environment}"` : "",
       `Said by ${who}, on ${pagePath}.`,
     ].filter(Boolean).join("\n\n"),
     pagePath,
     severity: problem.severity ?? BASE_SEVERITY.reported,
-    ...(sure ? { sandboxCause: causes } : {}),
   };
 }
 
@@ -286,10 +289,32 @@ const refusedOnPurpose = (s: Session, step: Step, signal: Signal) =>
 const refusedToCheck = (s: Session, step: Step, signal: Signal) =>
   s.tester === "sweep" && !!step.guessedUrl && signal.kind === "http_error" && [401, 403, 404].includes(signal.status);
 
-/** Whether a press got no answer of any kind: not on the page, by its next look either, nor beside it. */
-export function pressedInVain(step: Step, next: Step | undefined): boolean {
-  if (!step.noEffect || step.invalid?.length || step.newTab || step.signals.some((g) => g.kind === "dialog" || g.kind === "download")) return false;
-  return !next || (next.observation.text === step.observation.text && next.observation.url === step.observation.url);
+/** Whether something answered a press: on the page by its next look, or beside it. */
+const answered = (step: Step, next: Step | undefined): boolean =>
+  !!step.invalid?.length || !!step.newTab || step.signals.some((g) => g.kind === "dialog" || g.kind === "download") ||
+  (!!next && (next.observation.text !== step.observation.text || next.observation.url !== step.observation.url));
+
+/** Whether a press got no answer of any kind. */
+export const pressedInVain = (step: Step, next: Step | undefined): boolean => !!step.noEffect && !answered(step, next);
+
+/**
+ * What a press did. "unsure" when the browser noticed something but the page reads the same: the
+ * press may have done that, or the page itself just then (asking for news), or a frame hid it. Nobody
+ * watches a key press or a double press, so those say something only by what changed.
+ */
+function pressResult(s: Session, step: Step, next: Step | undefined): "worked" | "vain" | "unsure" | undefined {
+  if (step.action.type !== "click" || step.error || step.blocked) return undefined;
+  if (step.noEffect) return pressedInVain(step, next) ? "vain" : undefined;
+  if (answered(step, next)) return "worked";
+  return s.inclusion === "screen_reader" || step.action.twice ? undefined : "unsure";
+}
+
+/** The presses of one control: a page's second "Choose plan" is another one than its first. */
+interface Presses {
+  worked: boolean;
+  /** Agents who may have got something out of it. */
+  unsure: Set<string>;
+  vain: { candidate: Candidate; agentId: string; stepIndex: number }[];
 }
 
 /** The pages that arrived with a step, and how long each took: the session's first page comes with its first step. */
@@ -455,8 +480,16 @@ function missingKey(signal: Signal, sandbox: boolean): string | undefined {
   if (signal.status >= 500 && MISSING_KEY.test(signal.body)) return said(signal.body);
   // A sign-in provider the test environment's auth server has no keys for (Google, Microsoft…)
   // refuses with a 400: "Unsupported provider: provider is not enabled" (2026-10-25).
-  if (signal.status >= 400 && PROVIDER_OFF.test(signal.body)) return said(signal.body);
+  if (PROVIDER_OFF.test(signal.body)) return said(signal.body);
   return undefined;
+}
+
+/**
+ * A step's signals, a failed page's with what it said: the browser keeps only server errors' own
+ * words, but a page that was refused (a sign-in provider's 400) is what the next look shows.
+ */
+function signalsWithWords(step: Step, next: Step | undefined): Signal[] {
+  return step.signals.map((g) => (g.kind === "http_error" && !g.body && g.requestUrl === next?.observation.url ? { ...g, body: next.observation.text } : g));
 }
 
 /** The site an agent typed in for its company, which is made up like the company. */
@@ -474,34 +507,20 @@ function madeUpSite(signal: Signal, sites: Set<string>, sandbox: boolean): strin
   return [...sites].find((site) => body.includes(site));
 }
 
-/** A failure the test environment explains, as an agent met it. */
-interface EnvironmentFailure {
-  stepIndex: number;
-  pagePath: string;
-  causes: string[];
-  /** The app's own words, when its answer had any. */
-  message: string;
-}
-
-const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
-
-/** Whether an agent's note is about this failure: it has the app's words, or names the key, site or host. */
-function speaksOf(what: string, { causes, message }: EnvironmentFailure): boolean {
-  if (message && flat(what).includes(flat(message).replace(/…$/, ""))) return true;
-  return causes.some((c) => (c.startsWith(MISSING_KEY_CAUSE) ? MISSING_KEY.test(what) : flat(what).includes(c.replace(MADE_UP_CAUSE, ""))));
-}
-
 /**
- * The test environment's part in what an agent noted. Sure when the note speaks of a failure the
- * environment caused; only possible when such a failure came just before it on that page.
+ * The failure an agent's note quotes, when the test environment explains it: one on the same page,
+ * by the step before. Whatever else the note may be about is the app's.
  */
-function environmentOf(what: string, stepIndex: number, pagePath: string, failures: EnvironmentFailure[], sandbox: boolean): { causes: string[]; sure: boolean } {
-  const spoken = failures.find((f) => speaksOf(what, f));
-  if (spoken) return { causes: spoken.causes, sure: true };
-  // Answered with a 400, whose words aren't kept: the note is all there is.
-  const off = sandbox ? PROVIDER_OFF.exec(what)?.[0] : undefined;
-  if (off) return { causes: [`${MISSING_KEY_CAUSE}${off}`], sure: true };
-  return { causes: failures.find((f) => f.stepIndex === stepIndex - 1 && f.pagePath === pagePath)?.causes ?? [], sure: false };
+function environmentFailure(what: string, before: Signal[], pagePath: string, causesOf: (signal: Signal) => string[]): string | undefined {
+  const words = what.toLowerCase().replace(/\s+/g, " ");
+  const quoted = before.flatMap((signal) => {
+    if (signal.kind !== "http_error" || !signal.body || pathOf(signal.url) !== pagePath) return [];
+    const message = said(signal.body);
+    const telling = message.split(" ").length >= TELLING_WORDS || NAMES_KEY_OR_SITE.test(message);
+    if (!telling || !words.includes(message.toLowerCase().replace(/[.…]$/, ""))) return [];
+    return [{ message, explained: causesOf(signal).length > 0 }];
+  });
+  return quoted.every((q) => q.explained) ? quoted[0]?.message : undefined;
 }
 
 /**
@@ -653,6 +672,7 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
   const sandbox = new Map<string, { occurrences: number; explained: number; causes: Set<string> }>();
   // Per refused-request signature: the Arabic each agent had typed into the form just before.
   const arabicInput = new Map<string, Map<string, ArabicField[]>>();
+  const presses = new Map<string, Presses>();
 
   const record = (c: Candidate, agentId: string, stepIndex: number) => {
     let f = found.get(c.signature);
@@ -672,10 +692,11 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
   };
 
   // How long each page took, every time someone came to it, by the signature its finding would
-  // have: a slow connection is no measure for a normal one.
+  // have. Not on a slow connection: what is quick there on a later visit came from the browser's cache.
   const loads = new Map<string, number[]>();
   const timed = (url: string, ms: number, slowNetwork: boolean) => {
-    const key = slowPageSignature(pathOf(url), slowNetwork);
+    if (slowNetwork) return;
+    const key = slowPageSignature(pathOf(url), false);
     loads.set(key, [...(loads.get(key) ?? []), ms]);
   };
   for (const s of sessions) {
@@ -688,12 +709,13 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     const covered = new Map<string, number>();
     // Websites this agent gave for its company so far.
     const sites = new Set<string>();
-    // Failures it met that the test environment explains.
-    const environmentFailures: EnvironmentFailure[] = [];
     // What the agent has typed into each field on the page it is on.
     let typedOn = "";
     const typed = new Map<string, string>();
+    let before: Signal[] = [];
     for (const step of s.steps) {
+      const next = s.steps[step.index + 1];
+      const signals = signalsWithWords(step, next);
       const pagePath = pathOf(step.observation.url);
       const site = typedSite(step);
       if (site) sites.add(site);
@@ -713,10 +735,9 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
         visitors.get(pagePath)!.add(s.agentId);
       }
 
-      for (const signal of step.signals) {
+      for (const signal of signals) {
         if (signal.kind === "slow_load" && !signal.request) timed(signal.url, signal.ms, signal.slowNetwork);
         const causes = environmentCauses(signal, sites, opts);
-        if (causes.length) environmentFailures.push({ stepIndex: step.index, pagePath: pathOf(signal.url), causes, message: signal.kind === "http_error" && signal.body ? said(signal.body) : "" });
         if (guessedMissing(step, signal) || refusedOnPurpose(s, step, signal) || refusedToCheck(s, step, signal)) continue;
         const c = fromSignal(signal);
         if (!c) continue;
@@ -737,10 +758,11 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
       }
 
       if (step.problem) {
-        const environment = environmentOf(step.problem.what, step.index, pagePath, environmentFailures, opts.sandbox ?? false);
+        const environment = environmentFailure(step.problem.what, before, pagePath, (signal) => environmentCauses(signal, sites, opts));
         // Said of the page as this step found it, so the step before is the one that led there and has its picture.
         record(fromProblem(step.problem, s, pagePath, environment), s.agentId, Math.max(step.index - 1, 0));
       }
+      before = signals;
 
       for (const c of unnamedControls(step.observation.elements, pagePath)) record(c, s.agentId, step.index);
       const hiddenFocus = hiddenButReachable(step.observation, pagePath);
@@ -802,20 +824,33 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
         );
       }
 
-      if (acted && pressedInVain(step, s.steps[step.index + 1])) {
-        const control = `${acted.role} "${acted.name || acted.ax?.name || acted.icon || ""}"`;
-        record(
-          {
-            signature: `dead:${pagePath}:${control}`,
-            kind: "dead_control",
-            title: `Pressing ${control} on ${pagePath} does nothing a person can see`,
-            detail: `The browser sent nothing, the address stayed the same and nothing on the page changed. Either it isn't connected to anything, or it did something without saying so.`,
-            pagePath,
-            severity: BASE_SEVERITY.dead_control,
-          },
-          s.agentId,
-          step.index,
-        );
+      const did = acted && pressResult(s, step, next);
+      if (acted && did) {
+        const labelOf = (e: InteractiveElement) => `${e.role} "${e.name || e.ax?.name || e.icon || ""}"`;
+        const pressed = labelOf(acted);
+        const { elements } = step.observation;
+        const same = elements.filter((e) => labelOf(e) === pressed);
+        const nth = same.indexOf(acted) + 1;
+        const key = `${pagePath}|${pressed}|${nth}`;
+        const control = presses.get(key) ?? { worked: false, unsure: new Set<string>(), vain: [] };
+        presses.set(key, control);
+        if (did === "worked") control.worked = true;
+        else if (did === "unsure") control.unsure.add(s.agentId);
+        else {
+          const which = same.length > 1 ? ` It is number ${nth} of ${same.length} ${pressed.endsWith('""') ? "without a name" : "with that name"}, ${placeOf(elements, elements.indexOf(acted))}`.replace(/, $/, "") + "." : "";
+          control.vain.push({
+            candidate: {
+              signature: `dead:${pagePath}:${pressed}`,
+              kind: "dead_control",
+              title: `Pressing ${pressed} on ${pagePath} does nothing a person can see`,
+              detail: `The browser sent nothing, the address stayed the same and nothing on the page changed. Either it isn't connected to anything, or it did something without saying so.${which}`,
+              pagePath,
+              severity: BASE_SEVERITY.dead_control,
+            },
+            agentId: s.agentId,
+            stepIndex: step.index,
+          });
+        }
       }
 
       // A control something else keeps covering: the person can't press it either. The agent
@@ -887,6 +922,11 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     }
   }
 
+  // A button that did something for anyone isn't dead: a Save with nothing new to save answers nothing.
+  for (const { worked, unsure, vain } of presses.values()) {
+    const inVain = new Set(vain.map((v) => v.agentId).filter((id) => !unsure.has(id)));
+    if (!worked && inVain.size > unsure.size) for (const v of vain) record(v.candidate, v.agentId, v.stepIndex);
+  }
   mergeDeadLinks(found);
 
   // Testers and the page check do what customers don't, so how few met a thing says nothing against it.

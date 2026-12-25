@@ -445,34 +445,87 @@ async function upload(page: Page, target: Locator, isFileField: boolean, wanted?
 
 /** Long enough for a menu to open or a message to show, after which a button is taken to have done nothing. */
 const NOTHING_MS = 700;
+/** The browser tells of a scroll a frame or two after it. */
+const SCROLLED_MS = 50;
 
-// Whether anything at all about the page changed: its elements (those in open shadow roots too),
-// what fields hold, where it is scrolled to and what has focus. Not how it looks: two pictures of an
-// unchanged page can differ in a pixel nobody sees.
-const PAGE_STATE = `() => [scrollX, scrollY, document.activeElement === document.body || !document.activeElement ? '' : document.activeElement.tagName + (document.activeElement.id || ''), ...[...document.querySelectorAll('input, textarea, select')].map((e) => e.value + e.checked)].join('|')`;
+// Whether anything at all about the page changed: its elements (those in open shadow roots too), the
+// words in sight (a menu can open by style alone), what fields hold and what has focus; or it did
+// something its elements don't show: it scrolled a box, played, printed, copied, opened a picker or
+// a popover. Not how it looks: two pictures of an unchanged page can differ in a pixel nobody sees.
+const ROOTS = `(function roots(r) { return [r, ...[...r.querySelectorAll('*')].flatMap((e) => (e.shadowRoot ? roots(e.shadowRoot) : []))]; })(document)`;
+const PAGE_STATE = `[document.body ? document.body.innerText : '', ...${ROOTS}.flatMap((r) => [...r.querySelectorAll('input, textarea, select')].map((e) => e.value + e.checked))].join('|')`;
+const FOCUS = `(document.activeElement === document.body || !document.activeElement ? '' : document.activeElement.tagName + (document.activeElement.id || ''))`;
+const TELLING_EVENTS = "scroll play pause seeking ratechange volumechange toggle fullscreenchange copy";
+/** By the interface that has them. Those that ask the person's leave count too: the test browser refuses without a word. */
+const TELLING_CALLS = {
+  Window: "scroll scrollTo scrollBy print open showOpenFilePicker showSaveFilePicker",
+  HTMLInputElement: "showPicker",
+  HTMLSelectElement: "showPicker",
+  HTMLMediaElement: "play",
+  AudioScheduledSourceNode: "start",
+  SpeechSynthesis: "speak",
+  Element: "scroll scrollTo scrollBy scrollIntoView animate requestFullscreen",
+  Document: "execCommand",
+  Clipboard: "write writeText",
+  Navigator: "share",
+  Notification: "requestPermission",
+  Geolocation: "getCurrentPosition watchPosition",
+  MediaDevices: "getUserMedia getDisplayMedia",
+  CredentialsContainer: "get create",
+  HTMLVideoElement: "requestPictureInPicture",
+  PaymentRequest: "show",
+  WebSocket: "send",
+};
 const WATCH_CHANGES = `(() => {
-  const w = { changes: 0, state: (${PAGE_STATE})() };
-  const seen = new MutationObserver((list) => { w.changes += list.length; });
-  const all = { subtree: true, childList: true, attributes: true, characterData: true };
-  seen.observe(document, all);
-  for (const e of document.querySelectorAll('*')) if (e.shadowRoot) seen.observe(e.shadowRoot, all);
-  w.stop = () => seen.disconnect();
+  if (window.__debutlyWatch) window.__debutlyWatch.stop();
+  const w = { changes: 0, state: ${PAGE_STATE}, focus: ${FOCUS} };
+  const note = () => { w.changes++; };
+  const seen = new MutationObserver(note);
+  const undo = [() => seen.disconnect()];
+  for (const root of ${ROOTS}) {
+    seen.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+    for (const type of '${TELLING_EVENTS}'.split(' ')) {
+      root.addEventListener(type, note, true);
+      undo.push(() => root.removeEventListener(type, note, true));
+    }
+  }
+  for (const [name, calls] of Object.entries(${JSON.stringify(TELLING_CALLS)})) {
+    const kind = name === 'Window' ? window : window[name];
+    for (const call of calls.split(' ')) {
+      const owner = kind && (call in kind ? kind : kind.prototype);
+      const own = owner && owner[call];
+      if (typeof own !== 'function') continue;
+      owner[call] = function (...args) { note(); return own.apply(this, args); };
+      undo.push(() => { owner[call] = own; });
+    }
+  }
+  w.stop = () => undo.forEach((f) => f());
   window.__debutlyWatch = w;
 })()`;
-const NOTHING_CHANGED = `(() => {
+const nothingChanged = (id: number) => `(() => {
   const w = window.__debutlyWatch;
   if (!w) return false;
   w.stop();
   delete window.__debutlyWatch;
+  const pressed = document.querySelector('[data-debutly-id="${id}"]');
+  // Pressing the tab or filter that is already on rightly does nothing.
+  if (pressed && pressed.matches('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]')) return false;
+  // What a canvas or a frame shows can't be read from here. A small frame pinned to the screen, away
+  // from the button, is a chat launcher or a captcha's badge.
+  const badge = (e) => {
+    let box = e.tagName === 'IFRAME' && e.clientHeight <= 100 ? e : null;
+    while (box && getComputedStyle(box).position !== 'fixed') box = box.parentElement;
+    return box && !box.contains(pressed);
+  };
+  if (${ROOTS}.some((r) => [...r.querySelectorAll('canvas, iframe')].some((e) => e.clientWidth > 1 && e.clientHeight > 1 && e.checkVisibility({ visibilityProperty: true }) && !badge(e)))) return false;
   // The pressed button takes focus itself, which is no answer.
-  const strip = (s) => s.split('|').filter((_, i) => i !== 2).join('|');
   const el = document.activeElement;
-  const moved = el && el !== document.body && el.tagName !== 'BUTTON' && el.getAttribute('role') !== 'button' && w.state.split('|')[2] !== el.tagName + (el.id || '');
-  return w.changes === 0 && !moved && strip((${PAGE_STATE})()) === strip(w.state);
+  const moved = el && el !== document.body && el.tagName !== 'BUTTON' && el.getAttribute('role') !== 'button' && w.focus !== ${FOCUS};
+  return w.changes === 0 && !moved && ${PAGE_STATE} === w.state;
 })()`;
 
 /**
- * What a press can set off outside the page's own content, where NOTHING_CHANGED doesn't look: a
+ * What a press can set off outside the page's own content, where nothingChanged doesn't look: a
  * file picker, a dialog, a download, another tab. A new tab is known by its first request too: the
  * tab itself comes only once its page starts arriving.
  */
@@ -528,7 +581,12 @@ export async function execute(
         } else if (action.type === "click") {
           const plain = opts.requests && !action.twice && BUTTON_ROLE.test(el.role) && !el.disabled;
           const before = page.url();
-          if (plain) await page.evaluate(WATCH_CHANGES).catch(() => {});
+          if (plain) {
+            // Scrolling to the button is the click's doing, not the button's.
+            await locator.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => {});
+            await page.waitForTimeout(SCROLLED_MS);
+            await page.evaluate(WATCH_CHANGES).catch(() => {});
+          }
           if (plain) outside = watchOutside(page);
           try {
             // Not waiting here for a page it asks for: one slower than 5 s made the click itself
@@ -550,7 +608,7 @@ export async function execute(
           }
           if (outside) {
             await page.waitForTimeout(NOTHING_MS);
-            const still = (await page.evaluate(NOTHING_CHANGED).catch(() => false)) as boolean;
+            const still = (await page.evaluate(nothingChanged(action.id)).catch(() => false)) as boolean;
             if (still && !outside.seen() && !opts.requests!() && page.url() === before) result.noEffect = true;
           }
         } else if (el.tag === "select") await choose(locator, action.text, allowed);
