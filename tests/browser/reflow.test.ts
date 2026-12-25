@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chromium, type Browser } from "playwright";
 import { startFixture, type RunningFixture } from "../../fixture/server";
-import { ReflowMeter } from "../../src/browser/reflow";
+import { atSize, overflow, ReflowMeter } from "../../src/browser/reflow";
 
 let fx: RunningFixture;
 let browser: Browser;
@@ -48,4 +48,16 @@ it("finds what sticks out on a right-to-left page, where it spills to the left",
   await context.close();
   expect(meter.checks[0].overflowPx).toBeGreaterThan(500);
   expect(meter.checks[0].widest).toMatch(/^div\.banner \("ادعُ فريقك بالكامل ووفّر ٢٠٪"\), 900 px wide$/);
+});
+
+it("doesn't call a page too wide when it can't be pushed sideways", async () => {
+  const page = await browser.newPage();
+  const wide = async (style: string) => {
+    await page.setContent(`<!doctype html><style>${style}</style><nav style="position:absolute;top:0;left:0;width:300px;transform:translateX(1400px)">Menu</nav><p>Text</p>`);
+    return (await atSize(page, { width: 390 }, () => overflow(page)))!.overflowPx;
+  };
+  expect(await wide("")).toBeGreaterThan(500);
+  expect(await wide("body { overflow-x: hidden }")).toBe(0);
+  expect(await wide("html { overflow-x: clip }")).toBe(0);
+  await page.close();
 });

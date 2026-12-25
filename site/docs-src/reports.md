@@ -20,7 +20,7 @@ Up to five things to look at, in order, so the report is useful in a couple of m
 
 Minor and low-confidence findings are left for the full list below.
 
-To see whether a fix worked, run the same agents again: `npx debutly --people <earlier report folder>/people.json`. Without it, each run meets new people, and access needs change from day to day.
+To see whether a fix worked, run the same agents again: `npx debutly --people <earlier report folder>/people.json`. They go after the same goal, and you don't need to give it again. Without it, each run meets new people, and access needs change from day to day.
 
 ## How it was for each customer
 

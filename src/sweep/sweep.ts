@@ -1,27 +1,29 @@
 import type { Browser, BrowserContext, Page, Response } from "playwright";
-import { LEAVES } from "../agent/coverage";
 import { pageKind } from "../agent/progress";
 import type { ArtifactStore } from "../artifacts/store";
 import { PHONE } from "../browser/execute";
 import { observe } from "../browser/observe";
-import { overflowAt } from "../browser/reflow";
+import { atSize, overflow } from "../browser/reflow";
 import { settle } from "../browser/settle";
 import { SignalCollector } from "../browser/signals";
 import type { BrowserState } from "../persona/inclusion";
-import type { Observation, Persona, Session, Step } from "../types";
-import { checksOf, pageFacts, saysNotFound, settingChecks, showsTheSame, type Check } from "./checks";
+import type { InteractiveElement, Observation, Persona, Session, Step } from "../types";
+import { checksOf, isSessionCookie, pageFacts, saysNotFound, settingChecks, showsTheSame, type Check } from "./checks";
+import { coveredControl } from "./covered";
+import { ONE_USE, onlyShows } from "./links";
 
 const MAX_PAGES = 40;
+/** Of those, how many as a stranger when there is a session to go in with: a site's articles used up all 40. */
+const MAX_PUBLIC = 20;
 /** Pages of one kind (/clients/1, /clients/2) opened: the rest look the same. */
 const PER_KIND = 2;
+/** After this many pages in one folder (/jobs/java-developer-berlin, /jobs/cook-in-hamburg), other pages go first. */
+const PER_FOLDER = 5;
 const MAX_PRIVATE = 15;
 const LOAD_MS = 30_000;
 const SCREENSHOT_MS = 15_000;
-/** The page check only looks: it never follows a link that might do something, or hand over a file. */
-const ACTS = /\b(delete|remove|destroy|cancel|unsubscribe|deactivate|revoke|export|download)\b/i;
-const FILE = /\.(pdf|csv|xlsx?|docx?|zip|png|jpe?g|svg|webp|gif|ico|mp4|mp3|xml|json|txt|ics|js|css)$/i;
-/** An address that works once (a confirmation, an invite) is not for opening again. */
-const ONE_USE = /[?&#](token|code|key|otp|ticket|invite|signature)=|\/(confirm|verify|reset|invite|join|magic|callback|unsubscribe)\/[^/]{8,}/i;
+/** Refused, or asked too fast: says nothing against the link that led there, as long as nobody is signed in. */
+const TURNED_AWAY = new Set([401, 403, 429]);
 
 export interface SweepOptions {
   browser: Browser;
@@ -32,17 +34,24 @@ export interface SweepOptions {
   sessions?: Session[];
   /** A signed-in agent's cookies and storage. */
   state?: BrowserState;
+  /** Whose they are: signed in, only addresses this agent had open are opened, as others' records aren't its to see. */
+  stateOf?: string;
   shouldStop?: () => Promise<boolean> | boolean;
   onStep?: (step: Step) => Promise<void> | void;
 }
 
 interface Target {
   path: string;
-  /** The page and words of the link that led here. */
+  /** The page and words of the link that led here; without one, it is an address an agent had open. */
   from?: { path: string; text: string };
 }
 
 const pathOf = (url: string) => (URL.canParse(url) ? new URL(url).pathname : url);
+const folderOf = (path: string) => path.replace(/\/$/, "").split("/").slice(0, -1).join("/");
+
+/** The links within the app on a page, and whether following each only shows a page. */
+const linksOf = (o: Observation) =>
+  o.elements.flatMap((e) => (e.href?.startsWith("/") ? [{ to: e.href.split(/[?#]/)[0], text: e.name || e.ax?.name || "", shows: onlyShows(e.href, e.name, e.ax?.name, e.icon) }] : []));
 
 /** Addresses on the app that agents had open, with what they saw there last. */
 export function pagesSeen(sessions: Session[], origin: string): Map<string, string> {
@@ -58,40 +67,56 @@ export function pagesSeen(sessions: Session[], origin: string): Map<string, stri
 
 /** Shorter ones ("yes", "20") are on many pages. */
 const TELLING_CHARS = 5;
+/** What an agent put in that is its own: a name, an address, a sentence. Not what it searched for, nor one common word. */
+const isOwn = (text: string, field: InteractiveElement | undefined) =>
+  text.trim().length >= TELLING_CHARS && /@|\S\s+\S/.test(text.trim()) && !(field && /search|find|filter|keyword/i.test(`${field.role} ${field.name}`));
 
 /**
- * Whether a page belongs to those who have signed in. Coming to it only as an agent doesn't make it
- * so: "check your email" comes before signing in, and was reported as open to strangers
- * (2026-12-25). It is private when agents only came to it after a page that turned a stranger
- * away, or when it shows a stranger something an agent typed.
+ * Why a page belongs to those who have signed in, or undefined when nothing says so. Coming to it
+ * only as an agent doesn't: "check your email" comes before signing in, and was reported as open to
+ * strangers (2026-12-25). It is private when agents only came to it after a page that turned a
+ * stranger away, or when it shows a stranger what an agent put in there (or anywhere, in an app
+ * that turns nobody away).
  */
-export function isPrivate(path: string, shown: string, refused: ReadonlySet<string>, sessions: Session[], origin: string): boolean {
-  const typed = sessions.flatMap((s) => s.steps.flatMap(({ action }) => (action.type === "fill" && action.text.trim().length >= TELLING_CHARS ? [action.text.trim()] : [])));
-  if (typed.some((t) => shown.includes(t))) return true;
-  const visits = sessions.flatMap((s) => {
-    const paths = s.steps.flatMap(({ observation: { url } }) => (URL.canParse(url) && new URL(url).origin === origin ? [new URL(url).pathname] : []));
-    const first = paths.indexOf(path);
-    return first < 0 ? [] : [paths.slice(0, first).some((p) => refused.has(p))];
+export function whyPrivate(path: string, shown: string, refused: ReadonlySet<string>, sessions: Session[], origin: string): string | undefined {
+  const isRefused = (url: string) => URL.canParse(url) && new URL(url).origin === origin && refused.has(new URL(url).pathname);
+  const own = sessions.flatMap(({ steps }) => {
+    const inside = refused.size ? steps.findIndex((s) => isRefused(s.observation.url)) : 0;
+    return steps.flatMap(({ action, observation }, i) => (action.type === "fill" && inside >= 0 && i >= inside && isOwn(action.text, observation.elements.find((e) => e.id === action.id)) ? [action.text.trim()] : []));
   });
-  return visits.length > 0 && visits.every(Boolean);
+  if (own.some((t) => shown.includes(t))) return "It shows a stranger what an agent had typed in";
+  const visits = sessions.flatMap(({ steps }) => {
+    const first = steps.findIndex((s) => URL.canParse(s.observation.url) && new URL(s.observation.url).origin === origin && pathOf(s.observation.url) === path);
+    return first < 0 ? [] : [steps.slice(0, first).some((s) => isRefused(s.observation.url))];
+  });
+  return visits.length > 0 && visits.every(Boolean) ? "Agents came to this page only after signing in" : undefined;
 }
 
 /**
- * Opens every page it can find and measures it, with no model: first as a stranger, then with a
- * signed-in agent's session, and at last the pages a stranger was never shown, as a stranger. It
- * reads as one more agent's session, a page a step, so findings, reports and the dashboard take it
- * as they are.
+ * Opens every page it can find and measures it, with no model: first as a stranger, then the pages
+ * a stranger was never shown, still as one, and at last with a signed-in agent's session. It reads
+ * as one more agent's session, a page a step, so findings, reports and the dashboard take it as
+ * they are.
  */
 export async function runSweep(o: SweepOptions): Promise<Session> {
   const steps: Step[] = [];
   /** Checks made once for the whole site, or once a page. */
   const made = new Set<string>();
-  const publicPaths = new Set<string>();
-  const seen = pagesSeen(o.sessions ?? [], o.origin);
-  let left = 0;
+  /** Pages a stranger got to by links, with what they said. */
+  const publicPages = new Map<string, string>();
+  /** The kinds of page those are, and every kind they link to, opened or not. */
+  const publicKinds = new Set<string>();
+  /** Pages that sent a stranger elsewhere, or answered that they may not see them. */
+  const refused = new Set<string>();
+  /** Links that turned a stranger away: to be tried again signed in. */
+  const retry: Target[] = [];
+  /** Linked, but not opened for want of room. */
+  const left = new Set<string>();
+  const count = { out: 0, in: 0 };
   let stopped = false;
+  let signedOutEarly = false;
 
-  const record = async (page: Page, observation: Observation, signals: SignalCollector, reasoning: string, checks: Check[]) => {
+  const record = async (page: Page, observation: Observation, signals: SignalCollector, at: { signedIn: boolean; reasoning: string; checks: Check[]; linked: boolean; turnedAway?: boolean }) => {
     const index = steps.length;
     let screenshotPath: string | undefined;
     if (o.artifacts) {
@@ -104,13 +129,15 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     }
     await signals.settle();
     const load = signals.load;
+    const path = pathOf(observation.url);
     // Checks replace the browser's own "HTTP 404" for the same page.
-    const fresh = checks.filter((c) => !made.has(`${c.check}:${c.subject}`));
+    const fresh = at.checks.filter((c) => !made.has(`${c.check}:${c.subject}`));
     for (const c of fresh) made.add(`${c.check}:${c.subject}`);
-    const linkBroken = checks.some((c) => c.check === "broken_link" && pathOf(observation.url) === c.subject);
-    const own = signals.drain().filter((s) => !(linkBroken && s.kind === "http_error" && pathOf(s.requestUrl) === pathOf(observation.url)));
-    const step: Step = { index, observation, action: { type: "goto", path: pathOf(observation.url) }, reasoning, signals: [...own, ...fresh], ...(screenshotPath ? { screenshotPath } : {}), ...(load ? { load } : {}) };
+    const answered = at.turnedAway || at.checks.some((c) => c.check === "broken_link" && path === c.subject);
+    const own = signals.drain().filter((s) => !(answered && s.kind === "http_error" && pathOf(s.requestUrl) === path));
+    const step: Step = { index, observation, action: { type: "goto", path }, reasoning: at.reasoning, signals: [...own, ...fresh], ...(at.linked ? {} : { guessedUrl: true }), ...(screenshotPath ? { screenshotPath } : {}), ...(load ? { load } : {}) };
     steps.push(step);
+    count[at.signedIn ? "in" : "out"]++;
     await o.onStep?.(step);
   };
 
@@ -122,30 +149,73 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     }
   };
 
-  const walk = async (context: BrowserContext, starts: Target[], signedIn: boolean) => {
+  /** Checks of a page as it looks on a phone. */
+  const phoneChecks = async (page: Page, path: string): Promise<Check[]> => {
+    const seen = await atSize(page, PHONE, async () => ({ wide: await overflow(page), covered: await coveredControl(page).catch(() => null) }));
+    const checks: Check[] = [];
+    if (seen && seen.wide.overflowPx > 8 && !seen.wide.exception) {
+      checks.push({ kind: "check", check: "phone_width", url: page.url(), subject: path, title: `${path} is too wide for a phone`, detail: `On a phone (${PHONE.width} pixels wide) the page is ${seen.wide.overflowPx} px wider than the screen, so people have to push it sideways to read or press what sticks out.${seen.wide.widest ? ` Widest: ${seen.wide.widest}.` : ""}` });
+    }
+    if (seen?.covered) {
+      const { name, what, by } = seen.covered;
+      checks.push({
+        kind: "check", check: "covered", url: page.url(), subject: path, severity: "major",
+        title: `${name ? `"${name}"` : `A ${what}`} on ${path} is hidden behind another bar on a phone`,
+        detail: `On a phone (${PHONE.width} by ${PHONE.height} pixels) a part of the page that stays in place${by ? ` ("${by}")` : ""} lies over this ${what} however far people scroll, so they can't press it. Leave room for that part at the end of the page, or move one of the two.`,
+      });
+    }
+    return checks;
+  };
+
+  /** Opens pages and the pages they link to, up to a number of them; false when it found itself signed out. */
+  const walk = async (context: BrowserContext, starts: Target[], limit: number, signedIn: boolean): Promise<boolean> => {
     const page = await context.newPage();
     const signals = new SignalCollector(page);
     signals.timePages(false);
     const queue = [...starts];
-    const queued = new Set(queue.map((t) => t.path));
+    const queued = new Map(queue.map((t) => [t.path, t]));
     const here = new Map<string, number>();
+    const folders = new Map<string, number>();
+    const sessionCookies = async () => (await context.cookies(o.origin)).map((c) => c.name).filter(isSessionCookie);
+    const held = signedIn ? await sessionCookies() : [];
+    /** A page strangers are turned away from that opened: as long as it does, the session is good. */
+    let proof: string | undefined;
+    let opened = 0;
+    let signedOut = false;
     while (queue.length) {
       if (await o.shouldStop?.()) {
         stopped = true;
         break;
       }
-      const target = queue.shift()!;
+      const roomy = queue.findIndex((t) => (folders.get(folderOf(t.path)) ?? 0) < PER_FOLDER);
+      const target = queue.splice(Math.max(roomy, 0), 1)[0];
       const kind = pageKind(target.path);
-      if ((here.get(kind) ?? 0) >= PER_KIND || (signedIn && publicPaths.has(target.path) && target.path !== starts[0].path)) continue;
-      if (steps.length >= MAX_PAGES) {
-        left++;
+      if ((here.get(kind) ?? 0) >= PER_KIND || (signedIn && publicPages.has(target.path) && target.path !== starts[0].path)) continue;
+      if (opened >= limit) {
+        left.add(target.path);
         continue;
       }
       here.set(kind, (here.get(kind) ?? 0) + 1);
+      const folder = folderOf(target.path);
+      if (folder) folders.set(folder, (folders.get(folder) ?? 0) + 1); // /about and /pricing share none
       signals.mark();
-      const opened = await open(page, target.path);
+      const response = (await open(page, target.path))?.response;
       await signals.answers(o.shouldStop);
       await settle(page);
+      const status = response?.status() ?? 0;
+      const path = pathOf(page.url());
+      const turnedAway = TURNED_AWAY.has(status);
+      const elsewhere = !!response && path !== target.path;
+      if (signedIn) {
+        const now = held.length ? await sessionCookies() : [];
+        const cookiesGone = held.length > 0 && !held.some((name) => now.includes(name));
+        if (cookiesGone || (proof && (turnedAway || elsewhere) && !(await stillOpens(context, proof)))) {
+          signals.drain();
+          signedOut = true;
+          break;
+        }
+        if (response && status < 400 && !elsewhere && refused.has(path)) proof ??= path;
+      }
       if (!URL.canParse(page.url()) || new URL(page.url()).origin !== o.origin) {
         signals.drain();
         continue;
@@ -158,11 +228,11 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
       } catch {
         continue; // it moved on while it was being read
       }
-      const path = pathOf(page.url());
       const checks: Check[] = [];
-      const status = opened?.response?.status() ?? 0;
       const missing = status === 404 || status === 410 || (status < 400 && saysNotFound(observation.title, facts));
-      if (target.from && (missing || status >= 400)) {
+      // A link that turns people away is only broken for someone known to be signed in.
+      const expected = turnedAway && !(proof && status !== 429);
+      if (target.from && !expected && (missing || status >= 400)) {
         checks.push({
           kind: "check", check: "broken_link", url: new URL(target.from.path, o.origin).href, subject: target.path,
           title: `The link "${target.from.text || target.path}" on ${target.from.path} leads to ${missing ? "a page that doesn't exist" : `an error (HTTP ${status})`}`,
@@ -170,25 +240,47 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
         });
       }
       if (!missing && status < 400) {
-        checks.push(...checksOf(facts, page.url(), path));
-        const phone = await overflowAt(page, PHONE.width, PHONE.height);
-        if (phone && phone.overflowPx > 8 && !phone.exception) {
-          checks.push({ kind: "check", check: "phone_width", url: page.url(), subject: path, title: `${path} is too wide for a phone`, detail: `On a phone (${PHONE.width} pixels wide) the page is ${phone.overflowPx} px wider than the screen, so people have to push it sideways to read or press what sticks out.${phone.widest ? ` Widest: ${phone.widest}.` : ""}` });
-        }
-        if (steps.length === 0 && opened?.response) checks.push(...settingChecks({ url: page.url(), headers: await opened.response.allHeaders().catch(() => ({})), cookies: [], missingPage: await missingPage(context) }));
+        checks.push(...checksOf(facts, page.url(), path), ...(await phoneChecks(page, path)));
+        if (steps.length === 0 && response) checks.push(...settingChecks({ url: page.url(), headers: await response.allHeaders().catch(() => ({})), cookies: [], missingPage: await missingPage(context) }));
       }
-      if (!signedIn) publicPaths.add(path);
-      await record(page, observation, signals, signedIn ? "Page check, signed in." : "Page check, signed out.", checks);
+      const links = linksOf(observation);
+      if (!signedIn) {
+        if (turnedAway) retry.push(target);
+        else publicPages.set(path, observation.text);
+        if (elsewhere || (turnedAway && status !== 429)) refused.add(target.path);
+        if (!turnedAway) for (const to of [path, ...links.map((l) => l.to)]) publicKinds.add(pageKind(to));
+      }
+      opened++;
+      left.delete(target.path);
+      await record(page, observation, signals, { signedIn, reasoning: signedIn ? "Page check, signed in." : "Page check, signed out.", checks, linked: !!target.from || target.path === "/", turnedAway: expected });
       if (missing || status >= 400) continue;
-      for (const e of observation.elements) {
-        if (!e.href?.startsWith("/")) continue;
-        const to = e.href.split(/[?#]/)[0];
-        if (queued.has(to) || LEAVES.test(`${e.name} ${to.replace(/[-_/]/g, " ")}`) || /log-?out|sign-?out/i.test(to) || ACTS.test(`${e.name} ${to.replace(/[-_/]/g, " ")}`) || FILE.test(to) || ONE_USE.test(e.href)) continue;
-        queued.add(to);
-        queue.push({ path: to, from: { path, text: e.name || e.ax?.name || "" } });
+      for (const { to, text, shows } of links) {
+        if (!shows) continue;
+        const from = { path, text };
+        const waiting = queued.get(to);
+        if (waiting) waiting.from ??= from;
+        else {
+          const next = { path: to, from };
+          queued.set(to, next);
+          queue.push(next);
+        }
       }
     }
+    if (signedOut) for (const t of queue) left.add(t.path);
     await page.close();
+    return !signedOut;
+  };
+
+  /** Whether a page still comes up at its own address, looked at beside the one being checked. */
+  const stillOpens = async (context: BrowserContext, path: string) => {
+    const page = await context.newPage();
+    try {
+      const opened = await open(page, path);
+      await settle(page);
+      return (opened?.response?.status() ?? 0) < 400 && pathOf(page.url()) === path;
+    } finally {
+      await page.close();
+    }
   };
 
   const missingPage = async (context: BrowserContext) => {
@@ -201,13 +293,23 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     }
   };
 
+  /** Whether an agent saw a link to a page on one that strangers get to, showing what they see there. */
+  const linkedPublicly = (path: string) =>
+    (o.sessions ?? []).some((s) =>
+      s.steps.some(({ observation }) => {
+        const from = pathOf(observation.url);
+        const shown = publicPages.get(from);
+        // Many apps show members something else at "/".
+        return shown !== undefined && linksOf(observation).some((l) => l.to === path) && (from !== "/" || showsTheSame(observation.text, shown));
+      }),
+    );
+
   /** Opened as a stranger: pages only agents who had signed in came to. */
   const tryPrivate = async (context: BrowserContext) => {
     const page = await context.newPage();
     const signals = new SignalCollector(page);
-    const paths = [...seen].filter(([path]) => !publicPaths.has(path) && !FILE.test(path) && !LEAVES.test(path.replace(/[-_/]/g, " ")) && !ACTS.test(path.replace(/[-_/]/g, " ")));
+    const paths = [...pagesSeen(o.sessions ?? [], o.origin)].filter(([path]) => !publicPages.has(path) && !publicKinds.has(pageKind(path)) && onlyShows(path) && !linkedPublicly(path));
     const kinds = new Set<string>();
-    const refused = new Set<string>();
     const opens: { path: string; text: string; shown: string }[] = [];
     for (const [path, text] of paths) {
       const kind = pageKind(path);
@@ -225,7 +327,8 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     }
     signals.drain();
     for (const { path, text, shown } of opens) {
-      if (!isPrivate(path, shown, refused, o.sessions ?? [], o.origin) || (await o.shouldStop?.())) continue;
+      const why = whyPrivate(path, shown, refused, o.sessions ?? [], o.origin);
+      if (!why || (await o.shouldStop?.())) continue;
       signals.mark();
       const opened = await open(page, path);
       await signals.answers(o.shouldStop);
@@ -239,31 +342,58 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
         signals.drain();
         continue;
       }
-      await record(page, observation, signals, "Page check, signed out, on a page only signed-in agents had come to.", [
-        { kind: "check", check: "open_page", url: page.url(), subject: pageKind(path), title: `${path} opens without signing in`, detail: `Agents came to this page only after signing in, and no public page links to it. A browser that never signed in shows most of the same content there. If it isn't meant to be public, the page or the data behind it has no check of who is asking.` },
-      ]);
+      await record(page, observation, signals, {
+        signedIn: false, linked: false, reasoning: "Page check, signed out, on a page only signed-in agents had come to.",
+        checks: [{ kind: "check", check: "open_page", url: page.url(), subject: pageKind(path), title: `${path} opens without signing in`, detail: `${why}, and no public page links to it. A browser that never signed in shows most of the same content there. If it isn't meant to be public, the page or the data behind it has no check of who is asking.` }],
+      });
     }
     await page.close();
+  };
+
+  /** Where to go signed in: what this agent had open, and what turned a stranger away. */
+  const memberStarts = (): Target[] => {
+    const mine = (o.sessions ?? []).filter((s) => !o.stateOf || s.agentId === o.stateOf);
+    const linked = new Map<string, Target["from"]>();
+    const acts = new Set<string>();
+    for (const { observation } of mine.flatMap((s) => s.steps)) {
+      for (const { to, text, shows } of linksOf(observation)) {
+        if (!shows) acts.add(to);
+        else if (!linked.has(to)) linked.set(to, { path: pathOf(observation.url), text });
+      }
+    }
+    const tried = new Set(["/", ...retry.map((t) => t.path)]);
+    const seen = [...pagesSeen(mine, o.origin).keys()]
+      // Without knowing whose session it is, one record's page may be another account's.
+      .filter((path) => !tried.has(path) && (o.stateOf || pageKind(path) === path) && onlyShows(path) && (linked.has(path) || !acts.has(path)))
+      .map((path) => ({ path, from: linked.get(path) }));
+    // Last what turned a stranger away: by then it is known whether the session is good.
+    return [...seen, ...retry.filter((t) => t.path !== "/")];
   };
 
   const contextWith = (state?: BrowserState) => o.browser.newContext(state ? { storageState: state } : {});
   const stranger = await contextWith();
   try {
-    await walk(stranger, [{ path: "/" }], false);
+    await walk(stranger, [{ path: "/" }], o.state ? MAX_PUBLIC : MAX_PAGES, false);
+    const room = MAX_PAGES - count.out;
+    if (!stopped) await tryPrivate(stranger);
     if (!stopped && o.state) {
       const member = await contextWith(o.state);
       try {
-        await walk(member, [{ path: "/" }, ...[...seen.keys()].filter((p) => p !== "/" && !publicPaths.has(p) && !FILE.test(p) && !LEAVES.test(p.replace(/[-_/]/g, " ")) && !ACTS.test(p.replace(/[-_/]/g, " "))).map((path) => ({ path }))], true);
+        const cookies = await member.cookies(o.origin);
+        signedOutEarly = !(await walk(member, [{ path: "/" }, ...memberStarts()], room, true));
         const last = steps.at(-1);
-        if (last) for (const c of settingChecks({ url: `${o.origin}/`, headers: { "x-frame-options": "-", "x-content-type-options": "-" }, cookies: await member.cookies(o.origin) })) last.signals.push(c);
+        if (last) last.signals.push(...settingChecks({ url: `${o.origin}/`, headers: { "x-frame-options": "-", "x-content-type-options": "-" }, cookies }));
       } finally {
         await member.close();
       }
     }
-    if (!stopped) await tryPrivate(stranger);
   } finally {
     await stranger.close();
   }
-  const pages = `${steps.length} page${steps.length === 1 ? "" : "s"} opened${o.state ? ", signed out and signed in" : ", signed out only"}${left ? `; ${left} more were linked but not opened` : ""}`;
+  const pages = [
+    `${steps.length} page${steps.length === 1 ? "" : "s"} opened, ${o.state ? `signed out and signed in (${count.out} and ${count.in})` : "signed out only"}`,
+    ...(left.size ? [`${left.size} more ${left.size === 1 ? "was" : "were"} linked but not opened`] : []),
+    ...(signedOutEarly ? ["the app signed the page check out, so it stopped looking at signed-in pages there"] : []),
+  ].join("; ");
   return { agentId: o.persona.id, personaName: o.persona.name, goal: "", steps, outcome: stopped ? "cancelled" : "success", outcomeNote: stopped ? `run cancelled after ${pages}` : `${pages}.` };
 }

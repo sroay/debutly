@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromium, type Browser, type Route } from "playwright";
 import { startFixture, type RunningFixture } from "../../fixture/server";
 import { apiErrorIn, SignalCollector } from "../../src/browser/signals";
@@ -115,4 +117,81 @@ it("notices a file the page hands over, since the page itself often doesn't chan
   await page.getByRole("button", { name: "Generate weekly brief" }).click();
   await download;
   expect(signals.drain()).toContainEqual(expect.objectContaining({ kind: "download", filename: "weekly-brief.txt" }));
+});
+
+describe("answers that come in parts, or stay open by design", () => {
+  // /stream answers at once and adds a word every half second; /listen answers at once and stays
+  // open; /poll and /save never answer.
+  let server: Server;
+  let url: string;
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      if (req.url === "/stream") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        let n = 0;
+        const more = setInterval(() => (n < 13 ? res.write(`word${n++} `) : (clearInterval(more), res.end("END"))), 500);
+      } else if (req.url === "/listen") res.writeHead(200, { "content-type": "text/plain" }).write("[]");
+      else if (req.url === "/late") setTimeout(() => res.writeHead(200, { "content-type": "text/plain" }).end("ok"), 5_300);
+      else if (req.url === "/") res.writeHead(200, { "content-type": "text/html" }).end(`<title>Chat</title><h1>Chat</h1><p id="m"></p>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  const open = async () => {
+    const page = await browser.newPage();
+    const signals = new SignalCollector(page);
+    await page.goto(url);
+    signals.timePages(false);
+    signals.mark();
+    return { page, signals };
+  };
+  const slow = (signals: SignalCollector) => signals.drain().filter((s) => s.kind === "slow_load");
+  const STREAM = `void fetch('/stream').then(async (r) => { const d = new TextDecoder(); for await (const c of r.body) document.getElementById('m').textContent += d.decode(c); })`;
+
+  it("lets a streamed reply finish, every time, and doesn't call it slow", async () => {
+    const { page, signals } = await open();
+    for (let i = 0; i < 2; i++) {
+      await page.evaluate("document.getElementById('m').textContent = ''");
+      signals.mark();
+      await page.evaluate(STREAM);
+      await signals.answers();
+      expect(await page.textContent("#m")).toContain("END");
+    }
+    expect(slow(signals)).toEqual([]);
+    await page.close();
+  }, 60_000);
+
+  it("goes on soon when a connection answered and stays open on a page that is ready", async () => {
+    const { page, signals } = await open();
+    await page.evaluate("void fetch('/listen')");
+    const start = Date.now();
+    await signals.answers();
+    expect(Date.now() - start).toBeLessThan(8_000);
+    expect(slow(signals)).toEqual([]);
+    await page.close();
+  }, 60_000);
+
+  it("reports a request that never answers only where the page shows it is waiting", async () => {
+    const ready = await open();
+    const saving = await open();
+    await ready.page.evaluate("void fetch('/poll')");
+    await saving.page.evaluate("void fetch('/save'); document.getElementById('m').textContent = 'Saving…'");
+    await Promise.all([ready.signals.answers(), saving.signals.answers()]);
+    expect(slow(ready.signals)).toEqual([]);
+    expect(slow(saving.signals)).toMatchObject([{ finished: false, request: `${url}/save` }]);
+    await ready.page.close();
+    await saving.page.close();
+  }, 60_000);
+
+  it("still times an answer that is slow to begin", async () => {
+    const { page, signals } = await open();
+    await page.evaluate("void fetch('/late')");
+    await signals.answers();
+    expect(slow(signals)).toMatchObject([{ finished: true, request: `${url}/late` }]);
+    await page.close();
+  }, 60_000);
 });

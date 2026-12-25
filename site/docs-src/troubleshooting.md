@@ -27,7 +27,7 @@ With OpenRouter, Debutly only uses providers that keep no copy of your prompts, 
 
 ## "Refusing to start: this run could cost up to…"
 
-The estimate is above `maxCost`. Raise `maxCost`, or make the run smaller with `--agents`, `--max-steps` or a smaller `--tier`.
+The estimate is above `maxCost`. Raise `maxCost`, or make the run smaller with `--customers`, `--testers`, `--max-steps` or a smaller `--tier`.
 
 ## "Nothing answers at http://localhost:3000"
 
@@ -47,7 +47,7 @@ Their invite email didn't reach Mailpit by the time the owner finished. Check th
 
 ## An agent ran out of steps
 
-`budget_exhausted` means it used all of `maxSteps` (30). The report says how many parts of its goal it got done, and the page most of its last steps were on. If it got most parts done and was still going, the journey may need more steps: `--max-steps 50`. If it spent them going round on one page, look there first: the findings usually say why, such as a control something covers.
+`budget_exhausted` means it used all of `maxSteps` (40 for a customer). The report says how many parts of its goal it got done, and the page most of its last steps were on. If it got most parts done and was still going, the journey may need more steps: `--max-steps 60`. If it spent them going round on one page, look there first: the findings usually say why, such as a control something covers.
 
 ## Lots of "Caused by the test environment"
 

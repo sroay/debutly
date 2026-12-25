@@ -11,7 +11,7 @@ import { groupReported } from "./detect/group";
 import type { Inbox } from "./inbox/types";
 import type { LlmClient } from "./llm/types";
 import type { BrowserState } from "./persona/inclusion";
-import { PEOPLE_FILE } from "./persona/people";
+import { PEOPLE_FILE, peopleFile } from "./persona/people";
 import { renderReport } from "./report/markdown";
 import type { ModelPrice } from "./llm/meter";
 import { blockedCalls, type SandboxOutbox } from "./sandbox/outbox";
@@ -58,8 +58,11 @@ export interface SimulationOptions {
   browserStateDir?: string;
   /** Called as each agent that ran here finishes, or turns out never to have been invited. */
   onAgentDone?: (session: Session) => void;
-  /** Sends each agent somewhere else to run (e.g. a queue of workers) instead of this process. */
-  dispatch?: (ctx: { runId?: string; runTag: string }) => RunAgent;
+  /**
+   * Sends each agent somewhere else to run (e.g. a queue of workers) instead of this process. The
+   * page check stays here: it needs what all of them did and, through `onState`, a signed-in browser.
+   */
+  dispatch?: (ctx: { runId?: string; runTag: string; onState?: (persona: Persona, state: BrowserState) => void }) => RunAgent;
 }
 
 export const asIndividuals = (personas: Persona[]): CustomerUnit[] => personas.map((p) => ({ kind: "individual", id: p.id, person: p }));
@@ -112,24 +115,26 @@ export async function runSimulation(o: SimulationOptions): Promise<SimulationRes
   if (store && runId) await store.recordUnits(runId, o.units);
   // The run kill switch: the store's (so another process can cancel) or the caller's.
   const shouldStop = store && runId ? () => store.isCancelled(runId) : o.shouldStop;
-  // Queue mode: workers run the agents (and record them); otherwise they run here.
-  const browser = o.dispatch ? undefined : await chromium.launch();
+  // Queue mode: workers run the agents (and record them), and only the page check runs here.
+  const pageCheck = o.units.some(isSweep);
+  const browser = o.dispatch && !pageCheck ? undefined : await chromium.launch();
   const states: { persona: Persona; state: BrowserState }[] = [];
+  const onState = (persona: Persona, state: BrowserState) => void states.push({ persona, state });
   const finished: Session[] = [];
   try {
-    const runAgent: RunAgent = o.dispatch
-      ? o.dispatch({ runId, runTag })
-      : async (persona, goal, brief) => {
-          if (await shouldStop?.()) return { agentId: persona.id, personaName: persona.name, goal, steps: [], outcome: "cancelled", outcomeNote: "run cancelled before this agent began" };
-          const session = await runAgentSession(
-            { browser: browser!, llm: o.llmFor?.(persona) ?? o.llm, origin, maxSteps: stepsFor(persona, o.maxSteps, o.testerSteps), artifacts, emailOf, inbox: o.inbox, caps: o.caps, price: o.price, shouldStop, store, runId, browserStateDir: o.browserStateDir, onState: (p, state) => void states.push({ persona: p, state }), sweep: { sessions: finished, state: signedInState(states) } },
-            persona,
-            goal,
-            brief,
-          );
-          o.onAgentDone?.(session);
-          return session;
-        };
+    const runHere: RunAgent = async (persona, goal, brief) => {
+      if (await shouldStop?.()) return { agentId: persona.id, personaName: persona.name, goal, steps: [], outcome: "cancelled", outcomeNote: "run cancelled before this agent began" };
+      const session = await runAgentSession(
+        { browser: browser!, llm: o.llmFor?.(persona) ?? o.llm, origin, maxSteps: stepsFor(persona, o.maxSteps, o.testerSteps), artifacts, emailOf, inbox: o.inbox, caps: o.caps, price: o.price, shouldStop, store, runId, browserStateDir: o.browserStateDir, onState, sweep: { sessions: finished, state: signedInState(states) } },
+        persona,
+        goal,
+        brief,
+      );
+      o.onAgentDone?.(session);
+      return session;
+    };
+    const sendOut = o.dispatch?.({ runId, runTag, onState: pageCheck ? onState : undefined });
+    const runAgent: RunAgent = (persona, goal, brief) => (sendOut && persona.tester !== "sweep" ? sendOut : runHere)(persona, goal, brief);
     // The page check goes last: it opens the pages the others found, with a session one of them left.
     const runOne = async (unit: CustomerUnit) => {
       const done = await runUnit(unit, o.goal, { runAgent, emailOf, inbox: o.inbox });
@@ -175,7 +180,7 @@ export async function runSimulation(o: SimulationOptions): Promise<SimulationRes
     const reportPath = join(o.outDir, "report.md");
     await writeFile(join(o.outDir, "sessions.json"), JSON.stringify(sessions, null, 2));
     await writeFile(join(o.outDir, "findings.json"), JSON.stringify(findings, null, 2));
-    await writeFile(join(o.outDir, PEOPLE_FILE), JSON.stringify(o.units, null, 2));
+    await writeFile(join(o.outDir, PEOPLE_FILE), peopleFile(o.units, o.goal));
     await writeFile(reportPath, reportMd);
     if (store && runId) {
       const status = sessions.some((s) => s.outcome === "cancelled") ? "cancelled" : "finished";

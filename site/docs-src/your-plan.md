@@ -42,7 +42,7 @@ codex mcp add debutly -- npx -y debutly@latest mcp
 
 Then ask as above. The first start downloads Debutly, which can take longer than the 10 seconds Codex allows. If Codex says the server didn't start, set `startup_timeout_sec = 120` under `[mcp_servers.debutly]` in `~/.codex/config.toml`.
 
-> **Not tried in Codex yet.** This follows Codex's documentation, but we have only tested Claude's models. [Tell us how it goes](https://github.com/sroay/debutly/issues). Without the plugin's limited agents, whoever plays the customers has your session's other tools too, so keep Codex's approvals on.
+> **Tried once in Codex.** On 25 December 2026 a run of one tester and one customer, 15 steps each, went from start to report with the Codex app's command line (0.167), signed in with a ChatGPT plan. The server was started from Debutly's code, so the `npx` line above and Codex's default approval prompts have not been tried. [Tell us how it goes](https://github.com/sroay/debutly/issues). Without the plugin's limited agents, whoever plays the customers has your session's other tools too, so keep Codex's approvals on.
 
 ## Other assistants
 
@@ -50,7 +50,17 @@ Any assistant that can start a local MCP server works the same way: the command 
 
 ## What it uses
 
-A run counts towards your plan's usage limits like any other work. Three customers with up to 30 steps each is a sensible first run. In our tests with Claude Haiku 5.5, each customer used about 80,000 tokens on a small app and about 210,000 on a longer journey through a full product (34 to 54 steps). A run is limited to 10 customers.
+A run counts towards your plan's usage limits like any other work. Three customers with up to 40 steps each is a sensible first run. In our tests with Claude Haiku 5.5, each customer used about 80,000 tokens on a small app and about 210,000 on a longer journey through a full product (34 to 54 steps). A run is limited to 10 customers.
+
+Measured on 25 December 2026, on a small booking app:
+
+| Run | Tokens | Time |
+|---|---|---|
+| Claude Code, 2 testers and 5 customers, each played by a sub-agent | about 920,000 | 13 minutes |
+| Claude Code, 5 testers, each played by a sub-agent | about 740,000 | 12 minutes |
+| Codex, 1 tester and 1 customer, 15 steps each (31 turns) | about 1.3 million of input, nearly all of it cached | not measured |
+
+The Claude Code runs used sub-agents without the plugin, which has not been tried inside Claude Code yet.
 
 Pages go to the company whose assistant you use, under the terms of your plan. See [Data and privacy](/docs/data-and-privacy).
 
@@ -61,4 +71,4 @@ Pages go to the company whose assistant you use, under the terms of your plan. S
 
 ## Settings
 
-The assistant takes what you say first, then `debutly.json` in your project's folder: `url`, `goal`, `icp`, `as`, `customers`, `testers`, `unit`, `employees`, `tier`, `maxSteps`, `inclusion`, `languages`, `concurrency`, `mailpit`, `emailDomain` and `sandboxOutbox` (on the app's own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in `.debutly/runs/<time>/`, as always, and `.debutly/` keeps itself out of git. To meet the same customers again after a fix, ask for a rerun with the last run's people.
+The assistant takes what you say first ([who goes](/docs/configuration#who-goes) when the two differ), then `debutly.json` in your project's folder: `url`, `goal`, `icp`, `as`, `customers`, `testers`, `unit`, `employees`, `tier`, `maxSteps`, `inclusion`, `languages`, `concurrency`, `mailpit`, `emailDomain` and `sandboxOutbox` (on the app's own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in `.debutly/runs/<time>/`, as always, and `.debutly/` keeps itself out of git. To send the same people after the same goal once you have fixed something, ask for a rerun with the last run's people.

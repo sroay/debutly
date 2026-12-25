@@ -118,12 +118,38 @@
 <pre><code class="language-bash">codex mcp add debutly -- npx -y debutly@latest mcp
 </code></pre>
 <p>Then ask as above. The first start downloads Debutly, which can take longer than the 10 seconds Codex allows. If Codex says the server didn&#39;t start, set <code>startup_timeout_sec = 120</code> under <code>[mcp_servers.debutly]</code> in <code>~/.codex/config.toml</code>.</p>
-<aside class="callout"><p><strong>Not tried in Codex yet.</strong> This follows Codex&#39;s documentation, but we have only tested Claude&#39;s models. <a href="https://github.com/sroay/debutly/issues">Tell us how it goes</a>. Without the plugin&#39;s limited agents, whoever plays the customers has your session&#39;s other tools too, so keep Codex&#39;s approvals on.</p>
+<aside class="callout"><p><strong>Tried once in Codex.</strong> On 25 December 2026 a run of one tester and one customer, 15 steps each, went from start to report with the Codex app&#39;s command line (0.167), signed in with a ChatGPT plan. The server was started from Debutly&#39;s code, so the <code>npx</code> line above and Codex&#39;s default approval prompts have not been tried. <a href="https://github.com/sroay/debutly/issues">Tell us how it goes</a>. Without the plugin&#39;s limited agents, whoever plays the customers has your session&#39;s other tools too, so keep Codex&#39;s approvals on.</p>
 </aside>
 <h2 id="other-assistants"><a class="anchor" href="#other-assistants">Other assistants</a></h2>
 <p>Any assistant that can start a local MCP server works the same way: the command is <code>npx -y debutly@latest mcp</code>. The server explains to it how to play a run.</p>
 <h2 id="what-it-uses"><a class="anchor" href="#what-it-uses">What it uses</a></h2>
-<p>A run counts towards your plan&#39;s usage limits like any other work. Three customers with up to 30 steps each is a sensible first run. In our tests with Claude Haiku 5.5, each customer used about 80,000 tokens on a small app and about 210,000 on a longer journey through a full product (34 to 54 steps). A run is limited to 10 customers.</p>
+<p>A run counts towards your plan&#39;s usage limits like any other work. Three customers with up to 40 steps each is a sensible first run. In our tests with Claude Haiku 5.5, each customer used about 80,000 tokens on a small app and about 210,000 on a longer journey through a full product (34 to 54 steps). A run is limited to 10 customers.</p>
+<p>Measured on 25 December 2026, on a small booking app:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Run</th>
+<th>Tokens</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Claude Code, 2 testers and 5 customers, each played by a sub-agent</td>
+<td>about 920,000</td>
+<td>13 minutes</td>
+</tr>
+<tr>
+<td>Claude Code, 5 testers, each played by a sub-agent</td>
+<td>about 740,000</td>
+<td>12 minutes</td>
+</tr>
+<tr>
+<td>Codex, 1 tester and 1 customer, 15 steps each (31 turns)</td>
+<td>about 1.3 million of input, nearly all of it cached</td>
+<td>not measured</td>
+</tr>
+</tbody></table></div>
+<p>The Claude Code runs used sub-agents without the plugin, which has not been tried inside Claude Code yet.</p>
 <p>Pages go to the company whose assistant you use, under the terms of your plan. See <a href="/docs/data-and-privacy">Data and privacy</a>.</p>
 <h2 id="when-to-use-a-key-instead"><a class="anchor" href="#when-to-use-a-key-instead">When to use a key instead</a></h2>
 <ul>
@@ -131,7 +157,7 @@
 <li><strong>Bigger runs</strong>, evaluators (<a href="/docs/buyers">What buyers think</a>), the <a href="/docs/dashboard">dashboard</a> and spreading agents over workers.</li>
 </ul>
 <h2 id="settings"><a class="anchor" href="#settings">Settings</a></h2>
-<p>The assistant takes what you say first, then <code>debutly.json</code> in your project&#39;s folder: <code>url</code>, <code>goal</code>, <code>icp</code>, <code>as</code>, <code>customers</code>, <code>testers</code>, <code>unit</code>, <code>employees</code>, <code>tier</code>, <code>maxSteps</code>, <code>inclusion</code>, <code>languages</code>, <code>concurrency</code>, <code>mailpit</code>, <code>emailDomain</code> and <code>sandboxOutbox</code> (on the app&#39;s own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in <code>.debutly/runs/&lt;time&gt;/</code>, as always, and <code>.debutly/</code> keeps itself out of git. To meet the same customers again after a fix, ask for a rerun with the last run&#39;s people.</p>
+<p>The assistant takes what you say first (<a href="/docs/configuration#who-goes">who goes</a> when the two differ), then <code>debutly.json</code> in your project&#39;s folder: <code>url</code>, <code>goal</code>, <code>icp</code>, <code>as</code>, <code>customers</code>, <code>testers</code>, <code>unit</code>, <code>employees</code>, <code>tier</code>, <code>maxSteps</code>, <code>inclusion</code>, <code>languages</code>, <code>concurrency</code>, <code>mailpit</code>, <code>emailDomain</code> and <code>sandboxOutbox</code> (on the app&#39;s own address or this machine). If the address looks like a live site, or sends its visitors on to one, the assistant has to ask you first. The report lands in <code>.debutly/runs/&lt;time&gt;/</code>, as always, and <code>.debutly/</code> keeps itself out of git. To send the same people after the same goal once you have fixed something, ask for a rerun with the last run&#39;s people.</p>
 
       </article>
       <nav class="pager" aria-label="Previous and next page">

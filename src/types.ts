@@ -81,7 +81,7 @@ export interface Problem {
 }
 
 /** What the page check looks at that no agent would notice, or only by luck. */
-export type PageCheck = "broken_link" | "broken_image" | "missing_alt" | "setting" | "open_page" | "phone_width";
+export type PageCheck = "broken_link" | "broken_image" | "missing_alt" | "setting" | "open_page" | "phone_width" | "covered";
 
 export type Signal =
   | { kind: "console_error"; message: string; url: string }
@@ -173,7 +173,7 @@ export interface ActionResult {
   enterIgnored?: true;
   /** What the browser's own bubble said about fields a submit found invalid: '"Password": Please lengthen…'. */
   invalid?: string[];
-  /** A button that sent nothing and left the page exactly as it was. */
+  /** A button that sent nothing, left the page exactly as it was, and set off nothing beside it (a dialog, a download, a new tab, the browser's bubble). */
   noEffect?: true;
   /** A new tab the action opened, and whether the agent went there (not when it led outside the product). */
   newTab?: { url: string; followed: boolean };
@@ -190,8 +190,10 @@ export interface Step extends ActionResult {
   guessedUrl?: boolean;
   /** What the agent said was wrong as it took this step. */
   problem?: Problem;
-  /** The page this step led to, and how long it took to arrive. */
+  /** The page this step led to, and how long it took to arrive. A first step that led nowhere has the page the session opened on. */
   load?: { url: string; ms: number };
+  /** On a first step that led to a page of its own (then in `load`): the page the session opened on. */
+  firstLoad?: { url: string; ms: number };
 }
 
 /** A page measured at a narrow width after the low-vision agent's run (WCAG 1.4.10 Reflow). */

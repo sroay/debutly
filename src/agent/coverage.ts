@@ -30,6 +30,8 @@ export class Coverage {
   private readonly pages = new Map<string, PageCover>();
   /** Page → an address of it that a link gave. */
   private readonly linked = new Map<string, string>();
+  /** Pages it asked for, shown or not: one that sends it to sign in instead is not pressed on it again. */
+  private readonly asked = new Set<string>();
 
   see(obs: Observation): void {
     const page = this.page(pathOf(obs.url));
@@ -41,8 +43,9 @@ export class Coverage {
   }
 
   act(obs: Observation, action: Action): void {
-    if (!("id" in action)) return;
-    const el = obs.elements.find((e) => e.id === action.id);
+    const el = "id" in action ? obs.elements.find((e) => e.id === action.id) : undefined;
+    const to = linkedPage(action.type === "goto" ? action.path : el?.href);
+    if (to) this.asked.add(pageKind(to));
     if (el) this.page(pathOf(obs.url)).tried.add(labelOf(el));
   }
 
@@ -78,13 +81,21 @@ export class Coverage {
   /** Added to a tester's page: where it is in its steps, and what is left to try. */
   note(obs: Observation, step: number, maxSteps: number): string {
     const untried = this.untried(obs);
-    const unopened = this.unopened();
+    const unopened = this.unopened().filter((path) => !this.asked.has(pageKind(path)));
     const more = (n: number, max: number) => (n > max ? `, and ${n - max} more` : "");
     const left = maxSteps - step;
+    const pages = `${unopened.slice(0, MAX_PAGES).join(", ")}${more(unopened.length, MAX_PAGES)}`;
+    const one = unopened.length === 1;
+    // Named quietly from the start, unopened pages were still unopened at the end.
+    const late = step * 2 >= maxSteps && left > 3;
     return [
       `Step ${step + 1} of ${maxSteps}.${left <= 3 ? " Nearly out of steps: finish with done, and in the note list what you checked, what was wrong and what you didn't get to." : ""}`,
       untried.length ? `Not tried on this page yet: ${untried.slice(0, MAX_CONTROLS).map((e) => `[${e.id}] ${labelOf(e)}`).join(", ")}${more(untried.length, MAX_CONTROLS)}.` : "Everything on this page has been tried once.",
-      unopened.length ? `Linked, but you haven't opened: ${unopened.slice(0, MAX_PAGES).join(", ")}${more(unopened.length, MAX_PAGES)}.` : "",
+      !unopened.length
+        ? ""
+        : late
+          ? `You have used ${step} of your ${maxSteps} steps and never opened ${one ? "1 page you saw a link to" : `${unopened.length} pages you saw links to`}: ${pages}. ${one ? "Open it next." : "Open them next, those in your area first."}`
+          : `Linked, but you haven't opened: ${pages}.`,
     ]
       .filter(Boolean)
       .join("\n");

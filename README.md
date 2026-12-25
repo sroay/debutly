@@ -62,7 +62,7 @@ Then ask, in your app's folder: *"Test http://localhost:3000 with Debutly: two t
 codex mcp add debutly -- npx -y debutly@latest mcp
 ```
 
-Claude Code gives each tester and customer to its own small agent, which can do nothing but use the app. The Codex set-up follows Codex's documentation and hasn't been tried in Codex itself yet: please [say how it goes](https://github.com/sroay/debutly/issues). [Use your plan](https://debutly.dev/docs/your-plan) has the details.
+Claude Code gives each tester and customer to its own small agent, which can do nothing but use the app. In Codex we have tried one small run, on 25 December 2026, and it went through from start to report. Its server was started from the code, so the `npx` line above and Codex's default approval prompts are still untried: please [say how it goes](https://github.com/sroay/debutly/issues). [Use your plan](https://debutly.dev/docs/your-plan) has the details.
 
 ## Quick start: with a model key
 
@@ -79,7 +79,7 @@ npx debutly doctor   # checks the key, the browser, the config and that the app 
 npx debutly          # runs the agents
 ```
 
-The first run downloads Chromium (about 150 MB, once). The report lands in `.debutly/runs/<timestamp>/report.md`, next to `sessions.json`, `findings.json` and the screenshots. Flags override `debutly.json` for one run, for example `npx debutly --tier standard --max-cost 3`; `npx debutly --help` lists the commands.
+The first run downloads Chromium (about 150 MB, once). The report lands in `.debutly/runs/<timestamp>/report.md`, next to `sessions.json`, `findings.json` and the screenshots. Flags override `debutly.json` for one run, for example `npx debutly --max-steps 60 --max-cost 3`; `npx debutly --help` lists the commands.
 
 `debutly.json` holds the settings, named like the flags below (`maxCost` for `--max-cost`):
 
@@ -96,14 +96,14 @@ The first run downloads Chromium (about 150 MB, once). The report lands in `.deb
 
 ## Options
 
-- `--as customer|tester|both` says who to send, `--testers` how many testers (or what each one looks at), and `--customers` how many customers (or who each one is).
+- `--as customer|tester|both` says who to send, `--testers` how many testers (or what each one looks at), and `--customers` how many customers (or who each one is). People you ask for here go beside those in `debutly.json`; `--as` on its own sends only that kind.
 - `--unit individual` (default) simulates one person per unit. `--unit business` simulates business crews: an owner and `--employees` teammates (default 2, max 4; 0 = owner only). `--customers` is the number of units, or, given once for each, who they are. Crews need `--mailpit`.
 - `--tier quick|standard|deep` sets the run size: Quick is 3 units with owners only, Standard is 10 units with 2 employees each, Deep is 30 units with 3 each. `--customers` and `--employees` override it. `--max-cost 0.50` refuses to start a run that could cost more.
 - `--inclusion off` skips the inclusion needs, which are on by default. The starting need rotates daily.
 - `--languages ar,en` gives the customers first languages in turn. Arabic-first agents browse with their browser set to Arabic, use the site in Arabic when it offers it, write their names in Arabic script and type numbers with Arabic-Indic digits.
 - `--mailpit http://127.0.0.1:54324` gives each agent its own inbox for magic links and confirmation emails, for example the Mailpit that `supabase start` runs.
 - `--sandbox-outbox <url>` (with `DEBUTLY_SANDBOX_TOKEN` set) reads what your app's sandbox blocked during the run. Failures that happened while it was blocking an outside service, server errors saying a key is missing, and failures to reach a website an agent made up for its company are listed under "Caused by the test environment" instead of as findings.
-- `--max-steps`, `--agent-token-cap 200000` and `--agent-minutes 15` cap each agent.
+- `--max-steps` (40 for a customer and 45 to 100 for a tester unless you set it), `--agent-token-cap 200000` and `--agent-minutes 15` cap each agent.
 - Ctrl+C lets agents stop at their next step and still writes the report; a second Ctrl+C quits at once.
 
 ## What buyers think: perception and experiments
@@ -185,7 +185,7 @@ docker compose up -d --scale worker=4         # more agents at once
 docker compose --profile smoke run --rm smoke # end-to-end check, about $0.01 of model usage
 ```
 
-Then add `--store postgres://debutly:debutly@localhost:5433/debutly` and `--queue redis://localhost:6380` to a run. `npx debutly cancel <runId> --store <url>` stops a run from anywhere. Workers in Docker reach public (staging) URLs; for an app running on your machine, run workers natively with `npx debutly worker`.
+Then add `--store postgres://debutly:debutly@localhost:5433/debutly` and `--queue redis://localhost:6380` to a run. Workers play the agents; the page check runs afterwards on the machine you started from. `npx debutly cancel <runId> --store <url>` stops a run from anywhere. Workers in Docker reach public (staging) URLs; for an app running on your machine, run workers natively with `npx debutly worker`.
 
 ## Models and costs
 

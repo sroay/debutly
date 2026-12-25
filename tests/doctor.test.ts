@@ -41,6 +41,18 @@ it("points to init without a config, and wants url, goal and icp in one", async 
   expect((await runChecks(deps({ readConfig: () => ({ url: "http://localhost:3000" }) }))).find((c) => c.status === "fail")?.label).toBe("debutly.json has no goal, icp");
 });
 
+it("passes and fails the same files as a run does", async () => {
+  const url = "http://localhost:3000";
+  const about = async (config: object) => (await runChecks(deps({ readConfig: () => ({ url, ...config }) }))).filter((c) => c.label.startsWith("debutly.json") || c.status === "fail");
+  // The example in the docs, and testers alone.
+  expect(await about({ goal: "Save a job", as: "both", testers: 2, customers: ["a nurse", "a cook"] })).toEqual([{ status: "ok", label: 'debutly.json: 2 customers and 2 testers, "Save a job"' }]);
+  expect(await about({ as: "tester" })).toEqual([{ status: "ok", label: "debutly.json: 2 testers" }]);
+  expect(await about({ as: "tester", customers: 3 })).toMatchObject([{ status: "fail", label: expect.stringContaining("sends no customers") }]);
+  expect(await about({ goal: "g", icp: "i", testers: 9 })).toMatchObject([{ status: "fail", label: expect.stringContaining("Testers share 5 areas") }]);
+  expect(await about({ as: "tester", evaluators: 50 })).toMatchObject([{ status: "fail", label: "debutly.json has no icp" }]);
+  expect(await about({ goal: "g", icp: "i", maxcost: 1 })).toMatchObject([{ status: "fail", label: expect.stringContaining('"maxcost" is not a setting') }]);
+});
+
 it("warns when the address may be the real app", async () => {
   expect(looksLikeProduction("https://app.acme.com")).toBe(true);
   // The name someone registered, and its ending, say nothing about what runs there.

@@ -6,8 +6,7 @@ import type { Inbox } from "../inbox/types";
 import type { LlmClient } from "../llm/types";
 import { agentEmail } from "../run";
 import type { RunStore } from "../store/run-store";
-import type { Session } from "../types";
-import type { AgentJob } from "./jobs";
+import type { AgentJob, AgentResult } from "./jobs";
 
 export interface ProcessorDeps {
   browser: Browser;
@@ -18,9 +17,10 @@ export interface ProcessorDeps {
 }
 
 /** Runs one queued agent session, recording it to the store, and returns the session. */
-export function createAgentProcessor(d: ProcessorDeps): (job: Pick<Job<AgentJob>, "data">) => Promise<Session> {
-  return async ({ data: j }) =>
-    runAgentSession(
+export function createAgentProcessor(d: ProcessorDeps): (job: Pick<Job<AgentJob>, "data">) => Promise<AgentResult> {
+  return async ({ data: j }) => {
+    let browserState: AgentResult["browserState"];
+    const session = await runAgentSession(
       {
         browser: d.browser,
         llm: d.llm,
@@ -34,9 +34,12 @@ export function createAgentProcessor(d: ProcessorDeps): (job: Pick<Job<AgentJob>
         shouldStop: () => d.store.isCancelled(j.runId),
         store: d.store,
         runId: j.runId,
+        onState: j.keepState ? (_, state) => void (browserState = state) : undefined,
       },
       j.persona,
       j.goal,
       j.brief,
     );
+    return { ...session, ...(browserState ? { browserState } : {}) };
+  };
 }

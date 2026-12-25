@@ -29,7 +29,11 @@ const FACTS_SCRIPT = `(() => {
     return !document.getElementById(id) && !document.getElementsByName(id).length;
   }).slice(0, 20).map((a) => ({ text: name(a), href: a.hash }));
   const h = document.querySelector('h1, h2');
-  const passwordInUrl = [...document.forms].some((f) => f.method === 'get' && f.hasAttribute('action') && f.querySelector('input[type="password"][name]'));
+  // React gives a form handled by a function a "javascript:" address, which sends nothing.
+  const sends = (f) => {
+    try { return /^https?:$/.test(new URL(f.getAttribute('action'), document.baseURI).protocol); } catch { return false; }
+  };
+  const passwordInUrl = [...document.forms].some((f) => f.method === 'get' && f.hasAttribute('action') && sends(f) && f.querySelector('input[type="password"][name]'));
   return { images, lostAnchors, heading: h ? name(h) : '', words: ((document.body && document.body.innerText) || '').split(/\\s+/).filter(Boolean).length, passwordInUrl };
 })()`;
 
@@ -58,11 +62,14 @@ export function checksOf(facts: PageFacts, url: string, path: string): Check[] {
   return out;
 }
 
-const NOT_FOUND = /\b(404|page (could ?n.t be|can.?t be|was not|not) found|page does ?n.t exist|page you.{0,30}(does ?n.t exist|not find)|nothing (to see )?here)\b/i;
+const NOT_FOUND = /\b(404|page (could ?n.t be|can.?t be|was not|not) found|page does ?n.t exist|page you.{0,30}(does ?n.t exist|not find))\b/i;
 /** A page that says it doesn't exist, whatever its status code. */
 export const saysNotFound = (title: string, facts: Pick<PageFacts, "heading" | "words">) => facts.words < 150 && (NOT_FOUND.test(title) || NOT_FOUND.test(facts.heading));
 
 const SESSION_COOKIE = /(^|[-_.])(sess(ion)?(id)?|sid|auth|token|jwt|access|refresh)([-_.]|$)|session|auth-token/i;
+/** Named like one, but no way in: form protection, where to go after signing in, and what payment and analytics scripts keep. */
+const OTHER_COOKIE = /csrf|xsrf|callback-url|code-verifier|^(__stripe_|_hj|ai_session|intercom|optimizely|crisp)/i;
+export const isSessionCookie = (name: string) => SESSION_COOKIE.test(name) && !OTHER_COOKIE.test(name);
 
 export interface CookieFacts {
   name: string;
@@ -75,7 +82,7 @@ export interface CookieFacts {
 export function settingChecks(o: { url: string; headers: Record<string, string>; cookies: CookieFacts[]; missingPage?: { status: number; body: string } }): Check[] {
   const out: Check[] = [];
   const setting = (subject: string, title: string, detail: string, severity?: Check["severity"]) => out.push({ kind: "check", check: "setting", url: o.url, subject, title, detail, ...(severity ? { severity } : {}) });
-  const session = o.cookies.filter((c) => SESSION_COOKIE.test(c.name));
+  const session = o.cookies.filter((c) => isSessionCookie(c.name));
   const readable = session.filter((c) => !c.httpOnly).map((c) => c.name);
   if (readable.length) {
     setting("cookie-httponly", `Scripts can read the sign-in cookie`, `${some(readable)} ${readable.length === 1 ? "is" : "are"} set without HttpOnly, so any script that gets onto a page (a browser extension's, an injected one) can take the session. Some sign-in libraries need it readable (Supabase's browser client does); otherwise set HttpOnly.`);

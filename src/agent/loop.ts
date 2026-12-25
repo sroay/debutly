@@ -9,7 +9,7 @@ import { SignalCollector } from "../browser/signals";
 import type { EmailMessage, Inbox } from "../inbox/types";
 import { Meter, type ModelPrice } from "../llm/meter";
 import { RunCancelledError, type LlmClient, type LlmMessage } from "../llm/types";
-import type { ActionResult, Observation, Persona, Session, Step } from "../types";
+import type { ActionResult, Persona, Session, Signal, Step } from "../types";
 import { seesPages } from "./tester";
 import { Coverage } from "./coverage";
 import { describeAction } from "./describe";
@@ -101,7 +101,7 @@ export function emailedLinkMeant(path: string, links: string[]): string | undefi
  * slow-connection agents on a test app's home page before their first step, two nights running.
  * Now the agent starts once the document is in (settle() waits for the rest), with up to
  * FIRST_LOAD_MS for that; whatever has arrived by then is what it sees, and it can wait or give up.
- * A slow start is itself a finding.
+ * A slow start is itself a finding. Returns the page and its time, if it arrived.
  */
 async function openFirstPage(
   page: Page,
@@ -109,7 +109,7 @@ async function openFirstPage(
   signals: SignalCollector,
   slowNetwork: boolean,
   { timeoutMs = FIRST_LOAD_MS, slowMs = SLOW_LOAD_MS }: RunSessionOptions["firstLoad"] = {},
-): Promise<void> {
+): Promise<Step["load"]> {
   const startedAt = Date.now();
   let finished = true;
   // What its scripts and styles weigh as sent, and how much came uncompressed: a test copy served
@@ -143,6 +143,7 @@ async function openFirstPage(
     await Promise.race([Promise.allSettled([...weighing]), new Promise((resolve) => setTimeout(resolve, WEIGH_MS))]);
     signals.note({ kind: "slow_load", url: origin, ms, finished, slowNetwork, ...(assets.files ? { assets: { ...assets } } : {}) });
   }
+  return finished ? { url: page.url(), ms } : undefined;
 }
 
 /**
@@ -180,7 +181,7 @@ async function followNewTab(page: Page, opened: string[], mayOpen: (url: string)
 }
 
 /** Waits for `work`, or until the run is stopped; says which. */
-async function stoppedBefore(work: Promise<void>, shouldStop: RunSessionOptions["shouldStop"]): Promise<boolean> {
+async function stoppedBefore(work: Promise<unknown>, shouldStop: RunSessionOptions["shouldStop"]): Promise<boolean> {
   if (!shouldStop) return work.then(() => false);
   let timer: NodeJS.Timeout | undefined;
   const stopped = new Promise<true>((resolve, reject) => {
@@ -207,19 +208,23 @@ export function ownAddress(own: string, asked: string | undefined): string | und
   return askedHost === host && askedName.startsWith(`${name}+`) ? asked.trim() : undefined;
 }
 
+const onCopy = (url: string, origin: string) => URL.canParse(url) && new URL(url).origin === new URL(origin).origin;
+
+const onLiveSite = async (o: RunSessionOptions, titles: Set<string>) =>
+  !onCopy(o.page.url(), o.origin) && isLiveSiteOf(o.page.url(), await o.page.title().catch(() => ""), titles);
+
 /**
- * When the last step led out of the test copy to the product's live site, brings the agent back to
- * the page it was on, before it can sign up or pay there, and records the link.
+ * When the agent has left the test copy for the product's live site, brings it back to the page of
+ * the copy it was last on, before it can sign up or pay there. Returns the link to record. It may
+ * have come by way of another site: a sign-in service or a payment page that sends people on.
  */
-async function backFromLiveSite(o: RunSessionOptions, from: Observation, titles: Set<string>, signals: SignalCollector): Promise<void> {
+async function backFromLiveSite(o: RunSessionOptions, lastOnCopy: string | undefined, titles: Set<string>, signals: SignalCollector): Promise<Signal | undefined> {
+  if (!lastOnCopy || !(await onLiveSite(o, titles))) return undefined;
   const href = o.page.url();
-  const home = new URL(o.origin).origin;
-  if (!URL.canParse(href) || new URL(href).origin === home || !URL.canParse(from.url) || new URL(from.url).origin !== home) return;
-  if (!isLiveSiteOf(href, await o.page.title().catch(() => ""), titles)) return;
   // What the live site's own page set off says nothing about the copy.
   signals.drain();
-  signals.note({ kind: "live_link", url: from.url, href });
-  await o.page.goto(from.url, { waitUntil: "domcontentloaded" }).catch(() => {});
+  await o.page.goto(lastOnCopy, { waitUntil: "domcontentloaded" }).catch(() => {});
+  return { kind: "live_link", url: lastOnCopy, href };
 }
 
 export async function runSession(o: RunSessionOptions): Promise<Session> {
@@ -245,12 +250,13 @@ export async function runSession(o: RunSessionOptions): Promise<Session> {
   // The first page of a slow app can take over a minute; a stopped run doesn't wait for it.
   const loading = openFirstPage(o.page, o.origin, signals, o.persona.inclusion === "slow_connection", o.firstLoad);
   if (await stoppedBefore(loading, o.shouldStop)) return end("cancelled", "run cancelled");
+  const firstLoad = await loading;
   signals.timePages(o.persona.inclusion === "slow_connection");
 
   // A failure part-way (the provider out of credits, the browser gone) still ends the session
   // with the steps it took: they hold findings, and they were paid for.
   try {
-    return await takeSteps(o, { signals, system, steps, history, emailedLinks, meter, startedAt, end, reflow });
+    return await takeSteps(o, { signals, system, steps, history, emailedLinks, meter, startedAt, end, reflow, firstLoad });
   } catch (err) {
     if (err instanceof RunCancelledError) return end("cancelled", err.message);
     return end("error", err instanceof Error ? err.message : String(err));
@@ -267,6 +273,7 @@ interface SessionState {
   startedAt: number;
   end: (outcome: Session["outcome"], outcomeNote: string) => Session;
   reflow?: ReflowMeter;
+  firstLoad?: Step["load"];
 }
 
 /** Far enough down a page to judge it; the whole of a long one would be shrunk past reading. */
@@ -282,7 +289,7 @@ async function pictureOf(page: Page): Promise<Buffer | undefined> {
   }
 }
 
-async function takeSteps(o: RunSessionOptions, { signals, system, steps, history, emailedLinks, meter, startedAt, end, reflow }: SessionState): Promise<Session> {
+async function takeSteps(o: RunSessionOptions, { signals, system, steps, history, emailedLinks, meter, startedAt, end, reflow, firstLoad }: SessionState): Promise<Session> {
   // The screen-reader agent hears what the browser tells assistive technology and works by keyboard.
   const screenReader = o.persona.inclusion === "screen_reader";
   let noActionWaits = 0;
@@ -290,6 +297,7 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
   const coverage = o.persona.tester ? new Coverage() : undefined;
   let askedToGoOn = false;
   const titles = new Set<string>();
+  let lastOnCopy: string | undefined;
   const opened = watchNewTabs(o.page);
   const mayOpen = (url: string) => new URL(url).origin === new URL(o.origin).origin || emailedLinks.has(url);
   for (let index = 0; index < o.maxSteps; index++) {
@@ -307,9 +315,17 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
     const newTab = await followNewTab(o.page, opened, mayOpen);
     if (newTab && prev) prev.newTab = newTab;
     if (newTab?.followed) await settle(o.page, o.settle);
+    // The new tab, or a script, may have gone on to the live site since the action.
+    const strayed = await backFromLiveSite(o, lastOnCopy, titles, signals);
+    if (strayed) {
+      prev?.signals.push(strayed);
+      await settle(o.page, o.settle);
+      if (await onLiveSite(o, titles)) return end("gave_up", `the test copy kept sending them to its live site (${new URL(o.page.url()).origin}), so they stopped there`);
+    }
     await reflow?.measure(o.page);
     const observation = await observe(o.page, coverage ? TESTER_TEXT_CHARS : TEXT_CHARS);
-    if (URL.canParse(observation.url) && new URL(observation.url).origin === new URL(o.origin).origin) {
+    if (onCopy(observation.url, o.origin)) {
+      lastOnCopy = observation.url;
       titles.add(observation.title);
       coverage?.see(observation);
     }
@@ -427,7 +443,8 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
         const action = link ? { type: "goto" as const, path: link } : reply.action;
         result = await execute(o.page, action, observation, o.origin, (href) => emailedLinks.has(href), { keyboard: screenReader, requests: () => signals.requests });
         await signals.answers(o.shouldStop);
-        await backFromLiveSite(o, observation, titles, signals);
+        const live = await backFromLiveSite(o, lastOnCopy, titles, signals);
+        if (live) signals.note(live);
       }
     }
 
@@ -450,6 +467,8 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
 
     const guessedUrl = reply.action.type === "goto" && !emailedLinks.has(reply.action.path);
     await signals.settle();
+    const first = index === 0 ? firstLoad : undefined;
+    const load = signals.load ?? first;
     const step: Step = {
       index,
       observation,
@@ -460,7 +479,8 @@ async function takeSteps(o: RunSessionOptions, { signals, system, steps, history
       ...result,
       ...(guessedUrl ? { guessedUrl } : {}),
       ...(reply.problem ? { problem: reply.problem } : {}),
-      ...(signals.load ? { load: signals.load } : {}),
+      ...(load ? { load } : {}),
+      ...(first && first !== load ? { firstLoad: first } : {}),
     };
     steps.push(step);
     await o.onStep?.(step);

@@ -510,3 +510,27 @@ it("hears what the browser's own bubble says when a submit finds a field invalid
   await execute(page, { type: "fill", id: idOf(obs.elements, "Password (min 8 chars)"), text: "Raj12345!" }, obs, fx.url);
   expect((await execute(page, { type: "click", id: idOf(obs.elements, "Create account") }, obs, fx.url)).invalid).toBeUndefined();
 }, 30_000);
+
+it("doesn't say a button did nothing when what it did is outside the page: a dialog, a download, a new tab, the browser's own bubble", async () => {
+  await page.context().route("https://help.example/**", (r) => r.fulfill({ contentType: "text/html", body: "Help" }));
+  await show(`<button onclick="alert('Saved')">Save</button>
+    <button onclick="const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['a,b'])); a.download = 'list.csv'; a.click()">Export CSV</button>
+    <button onclick="window.open('https://help.example/', '_blank', 'noopener')">Help</button>
+    <button>Dead</button>
+    <form onsubmit="event.preventDefault()"><input type="password" aria-label="Password" minlength="8" required><button>Sign up</button></form>`);
+  let obs = await observe(page);
+  const press = async (name: string) => execute(page, { type: "click", id: idOf(obs.elements, name) }, obs, fx.url, undefined, { requests: () => 0 });
+  expect((await press("Dead")).noEffect).toBe(true);
+  // Nothing else is listening here, and the dialog must not be left open.
+  expect((await press("Save")).noEffect).toBeUndefined();
+  expect((await press("Export CSV")).noEffect).toBeUndefined();
+  expect((await press("Help")).noEffect).toBeUndefined();
+  await execute(page, { type: "fill", id: idOf(obs.elements, "Password"), text: "Raj1234" }, obs, fx.url);
+  obs = await observe(page);
+  // The focus is on the field already, and the browser leaves it there.
+  const refused = await press("Sign up");
+  expect(refused.invalid?.[0]).toMatch(/lengthen/);
+  expect(refused.noEffect).toBeUndefined();
+  for (const tab of page.context().pages()) if (tab !== page) await tab.close();
+  await page.context().unroute("https://help.example/**");
+}, 30_000);

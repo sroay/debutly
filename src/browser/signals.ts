@@ -18,6 +18,17 @@ const SLOW_ON_SLOW_NETWORK_MS = 15_000;
 const PAGE_WAIT_MS = 30_000;
 const PAGE_WAIT_SLOW_NETWORK_MS = 90_000;
 const ANSWER_WAIT_MS = 15_000;
+/** An answer that has begun but not ended (a streamed reply, a connection kept open) is followed until the page's words stand still this long. */
+const STILL_MS = 4_000;
+const STREAM_WAIT_MS = 60_000;
+
+const TEXT_LENGTH = "document.body ? document.body.textContent.length : 0";
+/** Whether the page shows a person that it is busy: a spinner, a bar, a placeholder or words like "Saving…". */
+const SHOWS_WAITING = `(() => {
+  const busy = document.querySelectorAll('[aria-busy="true"], [role="progressbar"], [class*="spin" i], [class*="loader" i], [class*="loading" i], [class*="skeleton" i]');
+  if ([...busy].some((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) return true;
+  return /\\b(please wait|(loading|saving|sending|submitting|processing|creating|updating|working)\\b[^\\n]{0,30}(\\.\\.\\.|…))|^(loading|saving)$/im.test(document.body ? document.body.innerText : '');
+})()`;
 
 /**
  * The error a GraphQL reply carries when it has no result: "errors" with no "data". A reply that
@@ -46,8 +57,8 @@ export class SignalCollector {
   /** The page asked for and not yet in. */
   private arriving?: { request: Request; at: number };
   private loaded?: { url: string; ms: number };
-  /** What the page itself has asked for since the last mark() and is still waiting for. */
-  private readonly waiting = new Map<Request, number>();
+  /** What the page itself has asked for since the last mark() and doesn't have whole: when it asked, and whether the answer has begun. */
+  private readonly waiting = new Map<Request, { since: number; begun: boolean }>();
   /** Addresses that never answered in time (a long poll): not waited for again. */
   private readonly endless = new Set<string>();
   private readonly slowAnswers = new Set<string>();
@@ -56,8 +67,8 @@ export class SignalCollector {
 
   constructor(private readonly page: Page) {
     page.on("request", (r) => this.asked(r));
-    page.on("requestfinished", (r) => this.answered(r, true));
-    page.on("requestfailed", (r) => this.answered(r, false));
+    page.on("requestfinished", (r) => this.waiting.delete(r));
+    page.on("requestfailed", (r) => this.failed(r));
     page.on("domcontentloaded", () => this.arrived());
     page.on("console", (msg) => {
       if (msg.type() === "error") this.buffer.push({ kind: "console_error", message: msg.text(), url: page.url() });
@@ -66,6 +77,7 @@ export class SignalCollector {
       this.buffer.push({ kind: "page_error", message: err.message, url: page.url() });
     });
     page.on("response", (res) => {
+      this.answered(res.request());
       if (res.status() < 400) {
         this.readApiReply(page, res);
         return;
@@ -112,15 +124,21 @@ export class SignalCollector {
       }
       if (main && !r.redirectedFrom()) this.arriving = { request: r, at: Date.now() };
       else if (main && this.arriving) this.arriving.request = r;
-    } else if (APP_REQUESTS.has(r.resourceType())) this.waiting.set(r, Date.now());
+    } else if (APP_REQUESTS.has(r.resourceType())) this.waiting.set(r, { since: Date.now(), begun: false });
   }
 
-  private answered(r: Request, ok: boolean): void {
+  private failed(r: Request): void {
     // A download, or a page the person left before it came: there is nothing to wait for.
-    if (!ok && this.arriving?.request === r) this.arriving = undefined;
-    const since = this.waiting.get(r);
+    if (this.arriving?.request === r) this.arriving = undefined;
     this.waiting.delete(r);
-    if (since !== undefined && ok) this.timeAnswer(r, Date.now() - since, true);
+  }
+
+  /** An answer is timed by its start: a streamed one is on screen long before its end. */
+  private answered(r: Request): void {
+    const asked = this.waiting.get(r);
+    if (!asked) return;
+    asked.begun = true;
+    this.timeAnswer(r, Date.now() - asked.since, true);
   }
 
   private arrived(): void {
@@ -173,19 +191,30 @@ export class SignalCollector {
   async answers(shouldStop?: () => Promise<boolean> | boolean): Promise<void> {
     const start = Date.now();
     const pageWait = this.timing?.slowNetwork ? PAGE_WAIT_SLOW_NETWORK_MS : PAGE_WAIT_MS;
+    let words = -1;
+    let changedAt = start;
     for (let look = 0; ; look++) {
       const passed = Date.now() - start;
       const page = this.arriving && passed < pageWait;
-      const answer = [...this.waiting.keys()].some((r) => !this.endless.has(addressOf(r.url()))) && passed < ANSWER_WAIT_MS;
-      if (!page && !answer) break;
+      const open = [...this.waiting].filter(([r]) => !this.endless.has(addressOf(r.url())));
+      const answer = open.some(([, a]) => !a.begun) && passed < ANSWER_WAIT_MS;
+      let streaming = false;
+      if (!page && !answer && open.some(([, a]) => a.begun) && passed < STREAM_WAIT_MS) {
+        const now = (await this.page.evaluate(TEXT_LENGTH).catch(() => words)) as number;
+        if (now !== words) changedAt = Date.now();
+        words = now;
+        streaming = Date.now() - changedAt < STILL_MS;
+      }
+      if (!page && !answer && !streaming) break;
       if (shouldStop && look % 10 === 9 && (await shouldStop())) return;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    for (const [r, since] of this.waiting) {
-      const address = addressOf(r.url());
-      if (this.endless.has(address)) continue;
-      this.endless.add(address);
-      this.timeAnswer(r, Date.now() - since, false);
+    const unanswered = [...this.waiting].filter(([r, a]) => !a.begun && !this.endless.has(addressOf(r.url())));
+    // A page that is ready may keep a request open on purpose, to hear of news: only one that shows it is waiting keeps anyone.
+    const shown = unanswered.length > 0 && ((await this.page.evaluate(SHOWS_WAITING).catch(() => false)) as boolean);
+    for (const [r, { since }] of unanswered) {
+      this.endless.add(addressOf(r.url()));
+      if (shown) this.timeAnswer(r, Date.now() - since, false);
     }
     if (this.arriving && this.timing) {
       const { request, at } = this.arriving;

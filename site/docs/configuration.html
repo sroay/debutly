@@ -99,7 +99,7 @@
     <main id="content" class="docs-page">
       <article class="prose">
 <h1>Configuration</h1>
-<p>A run reads its settings from <code>debutly.json</code> in the folder you run it in. Flags on the command line override the file for that run, so <code>npx debutly --tier standard</code> runs a bigger rehearsal without editing anything.</p>
+<p>A run reads its settings from <code>debutly.json</code> in the folder you run it in. Flags on the command line override the file for that run, so <code>npx debutly --max-steps 60</code> gives everyone more steps without editing anything. <a href="#who-goes">Who goes</a> is one question in several settings, so it has rules of its own.</p>
 <pre><code class="language-json">{
   &quot;$schema&quot;: &quot;https://debutly.dev/schema.json&quot;,
   &quot;url&quot;: &quot;http://localhost:3000&quot;,
@@ -135,7 +135,7 @@
 <tr>
 <td><code>goal</code></td>
 <td>(required for customers, unless <code>customers</code> describes them)</td>
-<td>What the customers try to get done, in a sentence. For testers alone: what to test first.</td>
+<td>What the customers try to get done, in a sentence. For testers: what to test first.</td>
 </tr>
 <tr>
 <td><code>icp</code></td>
@@ -165,7 +165,7 @@
 <tr>
 <td><code>agents</code></td>
 <td>from the tier</td>
-<td>The older name for <code>customers</code>, as a number.</td>
+<td>The older name for <code>customers</code>, as a number. <code>--agents</code> and <code>--customers</code> each replace either one in the file.</td>
 </tr>
 <tr>
 <td><code>employees</code></td>
@@ -179,7 +179,7 @@
 </tr>
 <tr>
 <td><code>maxSteps</code></td>
-<td><code>30</code> for a customer, <code>45</code> to <code>100</code> for a tester</td>
+<td><code>40</code> for a customer, <code>45</code> to <code>100</code> for a tester</td>
 <td>Most actions one agent takes before it stops.</td>
 </tr>
 <tr>
@@ -220,7 +220,7 @@
 <tr>
 <td><code>evaluators</code></td>
 <td>none</td>
-<td>After the run, this many skeptical-buyer evaluators judge the pages the agents saw. See <a href="/docs/buyers">What buyers think</a>.</td>
+<td>After the run, this many skeptical-buyer evaluators judge the pages the agents saw. They need an <code>icp</code>, or customers you described, to know who the buyers are. See <a href="/docs/buyers">What buyers think</a>.</td>
 </tr>
 <tr>
 <td><code>agentTokenCap</code></td>
@@ -238,6 +238,15 @@
 <td>Days to keep screenshots stored in the database.</td>
 </tr>
 </tbody></table></div>
+<h3 id="who-goes"><a class="anchor" href="#who-goes">Who goes</a></h3>
+<ul>
+<li>Customers or testers you ask for on the command line always go. <code>--customers &quot;a nurse&quot;</code> in a project whose file says <code>&quot;as&quot;: &quot;tester&quot;</code> sends the nurse and the file&#39;s testers.</li>
+<li>To send only one kind, say so: <code>--as tester</code> leaves out the file&#39;s customers, and <code>--as customer</code> its testers.</li>
+<li><code>as</code> and people who contradict it in the same place, such as <code>--as tester --customers 5</code>, are refused.</li>
+<li>Without <code>as</code> anywhere, testers bring customers along when there is a <code>goal</code> with an <code>icp</code>, or when <code>customers</code> is set. Otherwise they go alone.</li>
+<li><code>customers</code> wins over <code>tier</code>, and <code>--people</code> over all of them.</li>
+</ul>
+<p>Claude Code and Codex follow the same rules: what you ask for comes before the file.</p>
 <p>Only on the command line:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -256,7 +265,7 @@
 </tr>
 <tr>
 <td><code>--queue &lt;redis url&gt;</code></td>
-<td>Hand the agents to workers (<code>npx debutly worker</code>) instead of running them here.</td>
+<td>Hand the agents to workers (<code>npx debutly worker</code>) instead of running them here. The <a href="/docs/testers-and-customers#the-page-check">page check</a> still runs here, after them, so this machine must reach the app too. To let it in signed in, workers send the agents&#39; sign-in cookies for your test copy back through Redis.</td>
 </tr>
 <tr>
 <td><code>--browser-state &lt;folder&gt;</code></td>
@@ -264,7 +273,7 @@
 </tr>
 <tr>
 <td><code>--people &lt;people.json&gt;</code></td>
-<td>Run the same agents as an earlier run (the <code>people.json</code> in its report folder): the same people, access needs and languages, with new email addresses. Use it to see whether a fix worked.</td>
+<td>Run the same agents as an earlier run (the <code>people.json</code> in its report folder): the same people, access needs and languages, with new email addresses. They go after the goal they had then, unless you give <code>--goal</code>. The file says who goes, so <code>icp</code>, <code>as</code>, <code>customers</code> and <code>testers</code> are not needed. Use it to see whether a fix worked.</td>
 </tr>
 <tr>
 <td><code>--trigger</code>, <code>--ci-url</code></td>

@@ -3,12 +3,12 @@ import { z } from "zod";
 import { looksLikeProduction } from "../doctor";
 import { languageName } from "../persona/language";
 import { stepsFor, testerUnits } from "../agent/tester";
-import { MAX_TESTERS } from "../crew/crew";
+import { CUSTOMER_STEPS, MAX_TESTERS } from "../crew/crew";
 import { PRESS_KEYS, RUN_AS, TESTER_AREAS, type InclusionNeed } from "../types";
-import { peopleCount, readPeople } from "../persona/people";
+import { peopleOf, readPeople } from "../persona/people";
 import type { Finding } from "../types";
 import type { Question } from "./desk";
-import { HostRun, hostSettings, MAX_CUSTOMERS, projectConfig, SETUP, type Customer, type HostDeps, type HostRequest, type HostSettings } from "./host-run";
+import { HostRun, hostSettings, peoplePath, projectConfig, SETUP, type Customer, type HostDeps, type HostRequest, type HostSettings } from "./host-run";
 
 /** Under the 60 s some clients (Codex) allow a tool call; a slower page is asked for again. */
 const WAIT_MS = 45_000;
@@ -60,11 +60,11 @@ const START = z.object({
   customers: z.union([z.number().int().min(1).max(10), z.array(z.string()).min(1).max(10)]).optional().describe('How many people (businesses, with unit business), or a list that says who each one is, e.g. ["looking for a job in finance", "a software developer who knows Java", "a nurse"]. Default 3, or 5 with testers.'),
   unit: z.enum(["individual", "business"]).optional().describe("business: an owner who signs up and invites employees (needs mailpit)."),
   employees: z.number().int().min(0).max(4).optional().describe("Employees in each business."),
-  max_steps: z.number().int().min(1).max(100).optional().describe("Steps each person may take. Default 30 for a customer, 45 to 100 for a tester, by how much it covers."),
+  max_steps: z.number().int().min(1).max(100).optional().describe(`Steps each person may take. Default ${CUSTOMER_STEPS} for a customer, 45 to 100 for a tester, by how much it covers.`),
   access_needs: z.boolean().optional().describe("Give the first customers an access need (screen reader, low vision, slow connection, non-native English). Default true."),
   languages: z.string().optional().describe("Customers' first languages, e.g. ar,en."),
   mailpit: z.string().optional().describe("Address of the test copy's Mailpit mail catcher, so customers can open confirmation emails."),
-  people: z.string().optional().describe("people.json from an earlier run, to meet the same customers again after a fix."),
+  people: z.string().optional().describe("people.json from an earlier run, to send the same people after the same goal again, e.g. after a fix. It says who goes, so leave out as, customers, testers, goal and icp."),
   folder: z.string().optional().describe("The project's folder (absolute), where debutly.json is and the report goes."),
   confirmed_test_copy: z.string().optional().describe("The address, repeated, once the user has said that very address is a test copy. Asked for when it looks like a live site."),
 });
@@ -182,16 +182,16 @@ export function hostServer(deps: ServerDeps): { server: McpServer; close: () => 
   async function start(a: StartArgs) {
     const folder = a.folder ?? deps.folder;
     let settings;
-    let people;
+    let earlier;
+    const people = a.people?.trim() || undefined;
     try {
       const asked: HostRequest = {
         as: a.as, testers: a.testers, url: a.url, goal: a.goal, icp: a.icp, customers: a.customers, unit: a.unit, employees: a.employees,
-        maxSteps: a.max_steps, inclusion: a.access_needs, languages: a.languages, mailpit: a.mailpit, people: a.people,
+        maxSteps: a.max_steps, inclusion: a.access_needs, languages: a.languages, mailpit: a.mailpit, people,
       };
-      settings = hostSettings(asked, projectConfig(folder), folder);
-      people = settings.people ? await readPeople(settings.people) : undefined;
-      const customers = peopleCount((people ?? []).filter((u) => u.kind === "business" || !u.person.tester));
-      if (customers > MAX_CUSTOMERS) throw new Error(`${settings.people} holds ${customers} customers; a run played by you takes at most ${MAX_CUSTOMERS}. Use a smaller run's, or leave it out.`);
+      const config = projectConfig(folder);
+      earlier = people ? await readPeople(peoplePath(people, folder)) : undefined;
+      settings = hostSettings(asked, config, folder, earlier);
     } catch (err) {
       return refuse(err instanceof Error ? err.message : String(err));
     }
@@ -202,13 +202,20 @@ export function hostServer(deps: ServerDeps): { server: McpServer; close: () => 
     const landing = await deps.landing(settings.url);
     if (!landing) return refuse(`Nothing answers at ${settings.url}. Start the app's test copy first, then start_run again.`);
     if (live(landing)) return refuse(`${settings.url} sends its visitors on to ${new URL(landing).origin}, which looks like a live site. Customers sign up, submit forms and pay. Ask the user about that address; only if they say it is a test copy, start again with it as both url and confirmed_test_copy.`);
-    run = new HostRun(settings, deps, people);
+    run = new HostRun(settings, deps, earlier?.units);
     const r = run;
     await settled(r);
-    const testers = settings.testers.length ? `${settings.testers.length} tester${settings.testers.length === 1 ? "" : "s"} (${testerNames(settings)}) and the page check` : "";
-    if (settings.as === "tester" && !people) return say(`Run started against ${settings.url}: ${testers}.${settings.goal ? `\nFirst: ${settings.goal}` : ""}\n\n${standing(r)}`);
-    const crew = people ? `the ${peopleCount(people)} people of an earlier run` : settings.unit === "business" ? `${settings.units} businesses, an owner and ${settings.employees} employees each` : `${settings.units} customer${settings.units === 1 ? "" : "s"}`;
-    return say(`Run started against ${settings.url}: ${crew}, up to ${settings.maxSteps} steps each${testers && !people ? `, and ${testers}` : ""}.${settings.goal ? `\nGoal: ${settings.goal}` : ""}\n\n${standing(r)}`);
+    const several = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    if (earlier) {
+      const everyone = peopleOf(earlier.units);
+      const testers = everyone.filter((p) => p.tester).length;
+      const who = [everyone.length - testers ? several(everyone.length - testers, "customer") : "", testers ? several(testers, "tester") : ""].filter(Boolean).join(" and ");
+      return say(`Run started against ${settings.url}: ${who} of an earlier run.${settings.goal ? `\nGoal: ${settings.goal}` : ""}\n\n${standing(r)}`);
+    }
+    const testers = settings.testers.length ? `${several(settings.testers.length, "tester")} (${testerNames(settings)}) and the page check` : "";
+    if (settings.as === "tester") return say(`Run started against ${settings.url}: ${testers}.${settings.goal ? `\nFirst: ${settings.goal}` : ""}\n\n${standing(r)}`);
+    const crew = settings.unit === "business" ? `${settings.units} businesses, an owner and ${settings.employees} employees each` : several(settings.units, "customer");
+    return say(`Run started against ${settings.url}: ${crew}, up to ${settings.maxSteps} steps each${testers ? `, and ${testers}` : ""}.${settings.goal ? `\nGoal: ${settings.goal}` : ""}\n\n${standing(r)}`);
   }
 
   server.registerTool(

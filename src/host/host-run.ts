@@ -1,14 +1,15 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { configArgs, readConfig, type DebutlyConfig } from "../config";
+import { besideAsked, configArgs, readConfig, type DebutlyConfig } from "../config";
 import { resolveRunSize } from "../cost/tiers";
 import { LOCAL_HOST } from "../doctor";
 import { MailpitInbox } from "../inbox/mailpit";
 import { generateUnits } from "../persona/generate";
 import { testerUnits } from "../agent/tester";
-import { crewFor } from "../crew/crew";
+import { CUSTOMER_STEPS, crewFor, crewOf, inWords, missingSettings, text } from "../crew/crew";
 import { withDevices, withInclusion } from "../persona/inclusion";
+import { peopleOf, type EarlierRun } from "../persona/people";
 import { parseLanguages, withLanguages } from "../persona/language";
 import { runSimulation, type SimulationResult } from "../run";
 import { HttpSandboxOutbox } from "../sandbox/outbox";
@@ -22,7 +23,6 @@ export const SETUP = "setup";
 /** Each customer is an agent the assistant has to play, turn by turn, so a run is kept small. */
 export const MAX_CUSTOMERS = 10;
 const MAX_EMPLOYEES = 4;
-const STEPS = 30;
 
 /** What a run may be told; anything left out comes from debutly.json in the project folder. */
 export interface HostRequest {
@@ -41,7 +41,7 @@ export interface HostRequest {
   inclusion?: boolean;
   languages?: string;
   mailpit?: string;
-  /** An earlier run's people.json, to meet the same customers again. */
+  /** An earlier run's people.json, to meet the same people again. */
   people?: string;
 }
 
@@ -65,11 +65,9 @@ export interface HostSettings {
   mailpit?: string;
   emailDomain: string;
   sandboxOutbox?: string;
-  people?: string;
   outDir: string;
 }
 
-const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const count = (v: unknown, name: string, min: number) => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < min) throw new Error(`${name} should be a whole number, ${min} or more (got "${v}").`);
@@ -85,24 +83,23 @@ function outboxAddress(address: string | undefined, appUrl: string): string | un
   return address;
 }
 
+/** An earlier run's people.json, by the path the assistant gave: from the project's folder, unless it is absolute. */
+export const peoplePath = (people: string, folder: string) => (isAbsolute(people) ? people : resolve(folder, people));
+
 /** The run's settings, or an error in words that say what to give. */
-export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: string, now = new Date()): HostSettings {
+export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: string, earlier?: EarlierRun, now = new Date()): HostSettings {
   configArgs(config); // refuses a setting it doesn't know, as `debutly run` does
-  const crew = crewFor({
-    as: asked.as ?? text(config.as),
-    customers: asked.customers ?? config.customers ?? config.agents,
-    testers: asked.testers ?? config.testers,
-    goal: text(asked.goal) ?? text(config.goal),
-    icp: text(asked.icp) ?? text(config.icp),
-    sized: !!text(config.tier) || (asked.unit ?? config.unit) === "business",
-  });
+  const url = text(asked.url) ?? text(config.url) ?? "";
+  // People of an earlier run go after what they went after then, unless told otherwise.
+  const goal = text(asked.goal) ?? earlier?.goal ?? text(config.goal) ?? "";
+  const icp = text(asked.icp) ?? text(config.icp) ?? "";
+  const file = besideAsked(config, asked);
+  const crew = earlier
+    ? crewOf(earlier.units)
+    : crewFor({ as: asked.as ?? text(file.as), customers: asked.customers ?? file.customers, agents: file.agents, testers: asked.testers ?? file.testers, goal, icp, tier: text(file.tier), unit: asked.unit ?? file.unit });
   const { as, profiles } = crew;
-  const missing = (as === "tester" ? (["url"] as const) : profiles.length ? (["url"] as const) : (["url", "goal", "icp"] as const)).filter((k) => !text(asked[k]) && !text(config[k]));
-  if (missing.length) {
-    const what = { url: "url (where the test copy of the app runs)", goal: "goal (what the customers try to do; not needed with a list of customers that says what each one wants)", icp: "icp (who the customers are, or a list of customers that describes each one)" };
-    throw new Error(`A run needs ${missing.map((k) => what[k]).join(", ")}: pass it, or put it in debutly.json.`);
-  }
-  const url = text(asked.url) ?? text(config.url)!;
+  const missing = missingSettings(crew, { url, goal, icp });
+  if (missing.length) throw new Error(`A run needs ${inWords(missing)}: pass it, or put it in debutly.json.`);
   if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) throw new Error(`"${url}" is not a web address. Give the test copy's address, for example http://localhost:3000.`);
   const unit = asked.unit ?? config.unit ?? "individual";
   if (unit !== "individual" && unit !== "business") throw new Error(`unit should be individual or business (got "${unit}").`);
@@ -114,9 +111,10 @@ export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: 
   });
   const employees = unit === "business" ? Math.min(size.employees, MAX_EMPLOYEES) : 0;
   const most = Math.floor(MAX_CUSTOMERS / (1 + employees));
+  const again = peopleOf(earlier?.units ?? []).filter((p) => !p.tester).length;
+  if (again > MAX_CUSTOMERS) throw new Error(`${asked.people} holds ${again} customers; a run played by you takes at most ${MAX_CUSTOMERS}. Use a smaller run's, or leave it out.`);
   // A number is brought down to what one assistant can play; a described customer isn't dropped unsaid.
-  if (profiles.length > most) throw new Error(`${profiles.length} customers are described; a run played by you takes at most ${most}${employees ? ` businesses of ${1 + employees} people` : ""}.`);
-  const people = text(asked.people);
+  if (!earlier && profiles.length > most) throw new Error(`${profiles.length} customers are described; a run played by you takes at most ${most}${employees ? ` businesses of ${1 + employees} people` : ""}.`);
   const steps = asked.maxSteps ?? config.maxSteps;
   return {
     as,
@@ -124,20 +122,18 @@ export function hostSettings(asked: HostRequest, config: DebutlyConfig, folder: 
     profiles,
     testerSteps: steps === undefined ? undefined : count(steps, "maxSteps", 1),
     url,
-    // The goal in debutly.json is the customers'; testers alone only take one they were given.
-    goal: text(asked.goal) ?? (as === "tester" ? "" : (text(config.goal) ?? "")),
-    icp: text(asked.icp) ?? text(config.icp) ?? "",
+    goal,
+    icp,
     unit,
     units: Math.max(1, Math.min(size.units, most)),
     employees,
-    maxSteps: count(steps ?? STEPS, "maxSteps", 1),
+    maxSteps: count(steps ?? CUSTOMER_STEPS, "maxSteps", 1),
     inclusion: asked.inclusion ?? !(config.inclusion === "off" || config.inclusion === false),
     languages: parseLanguages(asked.languages ?? text(config.languages)),
     concurrency: count(config.concurrency ?? (as === "customer" ? 3 : 4), "concurrency", 1),
     mailpit: text(asked.mailpit) ?? text(config.mailpit),
     emailDomain: text(config.emailDomain) ?? "agents.test",
     sandboxOutbox: outboxAddress(text(config.sandboxOutbox), url),
-    people: people && (isAbsolute(people) ? people : resolve(folder, people)),
     outDir: join(folder, ".debutly", "runs", now.toISOString().replace(/[:.]/g, "-")),
   };
 }

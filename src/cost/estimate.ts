@@ -1,4 +1,7 @@
+import { seesPages, stepsFor } from "../agent/tester";
 import type { ModelPrice } from "../llm/meter";
+import { peopleOf } from "../persona/people";
+import type { CustomerUnit } from "../types";
 
 export interface CostEstimate {
   low: number;
@@ -10,6 +13,13 @@ export interface CostEstimate {
 // Replace with averages from stored runs once enough are recorded.
 const TOKENS_PER_STEP = { input: 2500, output: 150 };
 
+// A tester's step, worked out from what is sent rather than measured: about 1,000 tokens more of
+// instructions than a customer, 750 more of page text, 300 of what it hasn't tried yet, and some
+// 1,500 more of history, which grows for up to 100 steps. It also writes down the problems it finds.
+const TESTER_TOKENS = { input: 6000, output: 200 };
+// A picture of the page, up to 1280 x 1600, at 750 pixels a token.
+const PICTURE_TOKENS = 2700;
+
 /** Cost range for a run: agents using 60% (low) to 100% (high) of their step budget. */
 export function estimateRunCost(o: { agents: number; maxSteps: number; price: ModelPrice | null; tokensPerStep?: { input: number; output: number } }): CostEstimate | null {
   if (!o.price) return null;
@@ -17,6 +27,29 @@ export function estimateRunCost(o: { agents: number; maxSteps: number; price: Mo
   const perStep = (t.input * o.price.inputPerMTok + t.output * o.price.outputPerMTok) / 1_000_000;
   const high = o.agents * o.maxSteps * perStep;
   return { low: high * 0.6, high };
+}
+
+/** One agent to price. */
+export interface PricedAgent {
+  steps: number;
+  tokensPerStep: { input: number; output: number };
+}
+
+export const customerAgent = (steps: number): PricedAgent => ({ steps, tokensPerStep: TOKENS_PER_STEP });
+
+/** Everyone a model plays, with the steps the run gives each. The page check uses no model. */
+export function agentsOf(units: CustomerUnit[], maxSteps: number, testerSteps?: number): PricedAgent[] {
+  return peopleOf(units).map((p) => {
+    const steps = stepsFor(p, maxSteps, testerSteps);
+    if (!p.tester || p.tester === "sweep") return customerAgent(steps);
+    return { steps, tokensPerStep: { ...TESTER_TOKENS, input: TESTER_TOKENS.input + (seesPages(p.tester) ? PICTURE_TOKENS : 0) } };
+  });
+}
+
+/** Cost range for a run of these agents. */
+export function estimateAgentsCost(agents: PricedAgent[], price: ModelPrice): CostEstimate {
+  const each = agents.map((a) => estimateRunCost({ agents: 1, maxSteps: a.steps, price, tokensPerStep: a.tokensPerStep })!);
+  return { low: each.reduce((sum, e) => sum + e.low, 0), high: each.reduce((sum, e) => sum + e.high, 0) };
 }
 
 // One evaluator call: the pages (~3,000 tokens; two variants ~5,000) plus rubric and persona in,

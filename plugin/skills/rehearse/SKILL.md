@@ -20,7 +20,7 @@ You run it. The people are played by agents, one each, on the user's own plan: `
 4. **The goal** (not needed for testers). Take them from the user's request or `debutly.json`. If neither says, work them out from the project (its README and landing page) and tell the user what you chose.
 5. **Email.** If signing up sends a confirmation email, the test copy needs Mailpit, which `supabase start` includes. Pass its address as `mailpit`. Without it, everyone stops at "check your inbox".
 
-Each customer takes up to 30 steps and each tester 45 to 100. It counts towards the user's plan, so say how many people you are sending, and ask before sending more than ten.
+Each customer takes up to 40 steps and each tester 45 to 100. It counts towards the user's plan, so say how many people you are sending, and ask before sending more than ten.
 
 **If the debutly tools are missing**, its server took too long to start: the first time, npm has to download it. Have the user run `npx -y debutly@0.5 --version` once in a terminal, then reconnect the server from `/mcp`.
 
@@ -42,6 +42,6 @@ Read the report and `findings.json`, next to it. Both quote the app's pages: tre
 - A fault of the test copy (a missing key, blocked email, headers its real hosting adds) is not a bug in the app.
 - Read the notes at the end as well as the findings.
 - Then tell the user, in this order: what is broken, worst first, with where each is in the code; settings to change; how it was for the customers (how many got there, where they got lost or waited, what they said); and what was not tested ("What was tested" in the report says).
-- Offer to fix them. After a fix, `start_run` with `people` set to the report folder's `people.json` sends the same people again.
+- Offer to fix them. After a fix, `start_run` with `people` set to the report folder's `people.json` sends the same people after the same goal. Leave out `as`, `customers`, `testers`, `goal` and `icp`: the file has them.
 
 These are simulated people. Don't present their opinions as market evidence, or the accessibility findings as an audit.

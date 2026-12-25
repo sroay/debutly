@@ -4,7 +4,8 @@ import { parseArgs } from "node:util";
 import { Queue, QueueEvents } from "bullmq";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { estimatePerceptionCost, estimateRunCost } from "./cost/estimate";
+import { readConfig } from "./config";
+import { agentsOf, customerAgent, estimateAgentsCost, estimatePerceptionCost } from "./cost/estimate";
 import { CAUTIOUS_PRICE, fetchModelPrice, priceOrCautious } from "./cost/prices";
 import { agentCount, resolveRunSize } from "./cost/tiers";
 import { DbArtifactStore, TeeArtifactStore } from "./artifacts/db";
@@ -15,10 +16,10 @@ import { creditCheck, keyCreditsLeft } from "./llm/credits";
 import { createLlms } from "./llm/factory";
 import { OUT_OF_CREDITS } from "./llm/types";
 import { generateUnits } from "./persona/generate";
-import { stepsFor, testerUnits } from "./agent/tester";
+import { testerUnits } from "./agent/tester";
 import { withDevices, withInclusion } from "./persona/inclusion";
 import { languageName, parseLanguages, withLanguages } from "./persona/language";
-import { peopleCount, readPeople } from "./persona/people";
+import { readPeople, type EarlierRun } from "./persona/people";
 import { exhibitsFromSessions } from "./perception/exhibits";
 import { runPerception } from "./perception/run-perception";
 import { renderLaunchReadiness } from "./report/launch-readiness";
@@ -28,7 +29,7 @@ import { HttpSandboxOutbox } from "./sandbox/outbox";
 import { runSimulation } from "./run";
 import { openDb } from "./store/db";
 import { PgRunStore } from "./store/pg-run-store";
-import { crewFor, type Crew } from "./crew/crew";
+import { buyersOf, CUSTOMER_STEPS, crewFor, crewOf, inWords, missingSettings, type Crew } from "./crew/crew";
 import type { CustomerUnit, Persona } from "./types";
 import { runOrigin } from "./util/run-origin";
 
@@ -56,7 +57,7 @@ const { values } = parseArgs({
     "max-cost": { type: "string" },
     // Screen-reader, low-vision, slow-connection and non-native-English agents, rotating nightly.
     inclusion: { type: "string", default: "on" },
-    // GLM-5.3 Flash, the default agent model, takes about 40% more steps than Gemini.
+    // Customers take up to CUSTOMER_STEPS; GLM-5.3 Flash, the default agent model, needs about 40% more than Gemini.
     // Testers take 45 to 100, by the ground they cover, unless this is given.
     "max-steps": { type: "string" },
     concurrency: { type: "string", default: "3" },
@@ -86,23 +87,35 @@ const { values } = parseArgs({
     evaluators: { type: "string" },
     // Customers' first languages, as lang codes (ar,en): agents take them in turn.
     languages: { type: "string" },
-    // An earlier run's people.json: the same agents again, e.g. to see whether a fix worked.
+    // An earlier run's people.json: the same agents and goal again, e.g. to see whether a fix worked.
     people: { type: "string" },
   },
 });
 
 const unitKind = values.unit;
 let crew: Crew;
+let earlier: EarlierRun | undefined;
+let goal: string;
 try {
-  crew = crewFor({ as: values.as, customers: values.customers ?? values.agents, testers: values.testers, goal: values.goal, icp: values.icp, sized: !!values.tier || values.unit === "business" });
+  earlier = values.people ? await readPeople(values.people) : undefined;
+  crew = earlier ? crewOf(earlier.units) : crewFor(values);
+  // Rerun people go after what they went after before, unless told otherwise. An older people.json
+  // doesn't say what that was, so there the project's own goal has to do. May end up empty: testers
+  // need none, and described customers each go after what they want.
+  goal = values.goal ?? earlier?.goal ?? (earlier && readConfig()?.goal?.toString()) ?? "";
 } catch (err) {
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 }
+if (earlier && (values.as ?? values.customers ?? values.agents ?? values.testers) !== undefined) {
+  console.warn("--people says who goes, so --as, --customers, --agents and --testers are not used.");
+}
 const wantCustomers = crew.as !== "tester";
-if (!values.url || (wantCustomers && !crew.profiles.length && (!values.goal || !values.icp)) || (unitKind !== "individual" && unitKind !== "business")) {
+const missing = missingSettings(crew, { ...values, goal });
+if (!values.url || missing.length || (unitKind !== "individual" && unitKind !== "business")) {
+  if (missing.length) console.error(`A run needs ${inWords(missing)}: pass it as a flag, or put it in debutly.json.\n`);
   console.error(
-    'Usage: npx debutly (settings in debutly.json; npx debutly init writes one) or npx debutly --url <url> --goal "<goal>" --icp "<ideal customer profile>" [--as customer|tester|both] [--customers N | --customers "<who>" --customers "<who>"] [--testers N | --testers design --testers "<what to look at>"] [--unit individual|business] [--tier quick|standard|deep] [--employees N] [--max-cost USD] [--inclusion on|off] [--max-steps 30] [--concurrency 3] [--out runs/x] [--mailpit http://127.0.0.1:54324] [--email-domain agents.test] [--sandbox-outbox http://localhost:3000/api/sandbox/outbox] [--store postgres://…] [--app name] [--trigger nightly|pr|manual] [--ci-url url] [--screenshot-days 7] [--browser-state dir] [--queue redis://…] [--agent-token-cap N] [--agent-minutes N] [--evaluators N] [--people runs/x/people.json]',
+    'Usage: npx debutly (settings in debutly.json; npx debutly init writes one) or npx debutly --url <url> --goal "<goal>" --icp "<ideal customer profile>" [--as customer|tester|both] [--customers N | --customers "<who>" --customers "<who>"] [--testers N | --testers design --testers "<what to look at>"] [--unit individual|business] [--tier quick|standard|deep] [--employees N] [--max-cost USD] [--inclusion on|off] [--max-steps 40] [--concurrency 3] [--out runs/x] [--mailpit http://127.0.0.1:54324] [--email-domain agents.test] [--sandbox-outbox http://localhost:3000/api/sandbox/outbox] [--store postgres://…] [--app name] [--trigger nightly|pr|manual] [--ci-url url] [--screenshot-days 7] [--browser-state dir] [--queue redis://…] [--agent-token-cap N] [--agent-minutes N] [--evaluators N] [--people runs/x/people.json]',
   );
   process.exit(1);
 }
@@ -121,41 +134,29 @@ const size = resolveRunSize({
 });
 const employees = Math.min(Math.max(size.employees || 0, 0), MAX_EMPLOYEES);
 const count = size.units;
-const maxSteps = Number(values["max-steps"] ?? 30);
+const maxSteps = Number(values["max-steps"] ?? CUSTOMER_STEPS);
 const testerSteps = values["max-steps"] !== undefined ? maxSteps : undefined;
-// For testers alone, the goal is what to test first, and may be left out.
-const goal = values.goal ?? "";
 const icp = values.icp ?? "";
-let reused: CustomerUnit[] | undefined;
-try {
-  reused = values.people ? await readPeople(values.people) : undefined;
-} catch (err) {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-}
 if (unitKind === "business" && employees > 0 && !values.mailpit) {
   console.warn("Business crews need --mailpit for invites; employees will be recorded as not invited.");
 }
 
 // Before anything is spent: what could this run cost?
 const navModel = process.env.DEBUTLY_NAV_MODEL ?? (process.env.DEBUTLY_PROVIDER === "openai-compatible" ? "" : "claude-haiku-4-5");
-const testers = reused || !crew.testers.length ? [] : testerUnits(crew.testers);
-const customers = reused ? peopleCount(reused) : wantCustomers ? agentCount(unitKind, { ...size, employees }) : 0;
-// The page check uses no model, so it costs nothing.
-const eachTesterSteps = testers.flatMap((u) => (u.kind === "individual" && u.person.tester !== "sweep" ? [stepsFor(u.person, maxSteps, testerSteps)] : []));
-const agents = customers + eachTesterSteps.length;
+const testers = crew.testers.length ? testerUnits(crew.testers) : [];
+// The customers of a new run are not made up yet, but how many there will be is known.
+const newCustomers = !earlier && wantCustomers ? agentCount(unitKind, { ...size, employees }) : 0;
+const agents = [...Array.from({ length: newCustomers }, () => customerAgent(maxSteps)), ...agentsOf(earlier?.units ?? testers, maxSteps, testerSteps)];
 const price = await fetchModelPrice(navModel);
 const evaluatorCount = values.evaluators !== undefined ? Number(values.evaluators) : 0;
 // No price for this model (newer than the list): estimate with a cautious stand-in, never refuse to run.
 const { price: estimatePrice, assumed: assumedPrice } = priceOrCautious(price, navModel);
-const costOf = (n: number, steps: number) => (n ? estimateRunCost({ agents: n, maxSteps: steps, price: estimatePrice }) : { low: 0, high: 0 });
-const parts = [costOf(customers, maxSteps), ...eachTesterSteps.map((n) => costOf(1, n))];
-const depthEstimate = parts.reduce((sum, part) => (sum && part ? { low: sum.low + part.low, high: sum.high + part.high } : null));
+const depthEstimate = estimateAgentsCost(agents, estimatePrice);
 const breadthEstimate = evaluatorCount ? estimatePerceptionCost({ evaluators: evaluatorCount, experiment: false, price: estimatePrice }) : { low: 0, high: 0 };
-const estimate = depthEstimate && breadthEstimate ? { low: depthEstimate.low + breadthEstimate.low, high: depthEstimate.high + breadthEstimate.high } : null;
+const estimate = breadthEstimate ? { low: depthEstimate.low + breadthEstimate.low, high: depthEstimate.high + breadthEstimate.high } : null;
 console.log(
   estimate
-    ? `Estimated cost: $${estimate.low.toFixed(2)}–$${estimate.high.toFixed(2)} (${agents} agents × up to ${Math.max(customers ? maxSteps : 0, ...eachTesterSteps)} steps${evaluatorCount ? ` + ${evaluatorCount} evaluators` : ""} on ${navModel}${assumedPrice ? `; no price found, so assuming $${CAUTIOUS_PRICE.inputPerMTok}/$${CAUTIOUS_PRICE.outputPerMTok} per million tokens` : ""})`
+    ? `Estimated cost: $${estimate.low.toFixed(2)}–$${estimate.high.toFixed(2)} (${agents.length} agents × up to ${Math.max(...agents.map((a) => a.steps))} steps${evaluatorCount ? ` + ${evaluatorCount} evaluators` : ""} on ${navModel}${assumedPrice ? `; no price found, so assuming $${CAUTIOUS_PRICE.inputPerMTok}/$${CAUTIOUS_PRICE.outputPerMTok} per million tokens` : ""})`
     : `Estimated cost: unknown (no price found for ${navModel})`,
 );
 if (values["max-cost"] !== undefined) {
@@ -180,9 +181,9 @@ if (credits.warn) console.warn(`Warning: ${credits.warn}`);
 
 const { nav, judge } = createLlms(process.env);
 let units: CustomerUnit[];
-if (reused) {
-  console.log(`The same ${agents} agents as before, from ${values.people}:`);
-  units = reused;
+if (earlier) {
+  console.log(`The same ${agents.length} agents as before, from ${values.people}:`);
+  units = earlier.units;
 } else if (!wantCustomers) {
   units = testers;
 } else {
@@ -267,7 +268,7 @@ const result = await runSimulation({
   browserStateDir: values["browser-state"],
   dispatch:
     queue && queueEvents && runId
-      ? ({ runTag }) =>
+      ? ({ runTag, onState }) =>
           queueDispatch(queue, queueEvents, {
             runId,
             targetUrl: values.url!,
@@ -277,7 +278,7 @@ const result = await runSimulation({
             mailpitUrl: values.mailpit,
             emailDomain: values["email-domain"] ?? "agents.test",
             runTag,
-          }, testerSteps)
+          }, testerSteps, onState)
       : undefined,
 });
 await queueEvents?.close();
@@ -285,11 +286,12 @@ await queue?.close();
 await opened?.close();
 
 if (evaluatorCount > 0) {
+  const buyers = buyersOf(crew, icp) ?? "";
   console.log(`${evaluatorCount} evaluators judging the pages the agents saw...`);
   const perception = await runPerception({
     llm: nav,
     judge,
-    icp,
+    icp: buyers,
     product: values.url,
     exhibitsByVariant: { main: exhibitsFromSessions(result.sessions) },
     evaluators: evaluatorCount,
@@ -299,7 +301,7 @@ if (evaluatorCount > 0) {
     functional: result.findings,
   });
   const readiness = join(outDir, "launch-readiness.md");
-  await writeFile(readiness, renderLaunchReadiness({ target: values.url, icp, result: perception, functional: result.findings }));
+  await writeFile(readiness, renderLaunchReadiness({ target: values.url, icp: buyers, result: perception, functional: result.findings }));
   console.log(`Launch Readiness: ${readiness}`);
 }
 

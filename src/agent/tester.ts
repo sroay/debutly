@@ -18,7 +18,7 @@ export const CHARTERS: Record<TesterArea, Charter> = {
 - Press every button and link once. Check that each one goes where its words say, and that what the page then shows is right.
 - Compare what different pages say about the same thing: prices, plan names, limits, promises on the landing page against what the product does.
 - Use the back button and reload in the middle of things. Nothing should be lost, repeated or stuck.
-- Try the main pages on a phone's screen too: can everything be reached and pressed?
+- Go through the main pages on a phone's screen too, pressing each main button: can all be reached, or does a fixed bar lie over it?
 - Look for pages with no way on, empty screens that don't say what to do, and wrong, unfinished or misleading words.`,
   },
   forms: {
@@ -27,9 +27,9 @@ export const CHARTERS: Record<TesterArea, Charter> = {
     brief: `Your area: every form, and whether what is saved is really saved.
 - Fill each form in properly once and save it. Then open the record again, reload, and compare every field with what you typed: one that was lost or changed is a bug.
 - Then try what people get wrong: leave required fields empty, a wrong email address, a password that is too short, two passwords that differ, letters in a number field, zero, a negative number, a very long text, spaces only, an end before a start, a date in the past. The form should refuse it, say which field and why, and keep the rest of what was typed.
-- Press the save or pay button twice fast ("twice": true), then check whether two were made.
-- Edit a record, cancel an edit, delete one. Each should do what it says and tell the person that it did.
-- Card numbers: 4242 4242 4242 4242 works in test mode, 4000 0000 0000 0002 is declined.`,
+- Edit a record: change every field at once, save, open it again and compare each one; often just one is lost. Cancel an edit, and delete one.
+- Press the save button twice fast ("twice": true), then check whether two were made.
+- Pay with 4242 4242 4242 4242, and press the pay button twice fast too: one order, charged once? 4000 0000 0000 0002 is declined.`,
   },
   accounts: {
     name: "Account tester",
@@ -39,7 +39,7 @@ export const CHARTERS: Record<TesterArea, Charter> = {
 - Forgotten password, all the way: the new one should work and the old one not. Use an emailed link a second time: it should be refused, in words a person understands.
 - Make something of your own, note its address (the URL), and sign out. Then open that address and the other private ones again: signed out you should see none of it.
 - Make a second account and open the first one's addresses with it: it should not see or change the other's things. Try the next number, or another id, in an address that has one.
-- Invite someone, if the product does that. Check what they may and may not do, and the limits of the plan you are on.
+- If the product has invites, invite your second address, accept by its email, and as that person open the owner's addresses (members, billing), above all those missing from their menu. Check your plan's limits.
 - Change account settings, and check that they hold after signing out and in.`,
   },
   data: {
@@ -57,7 +57,7 @@ export const CHARTERS: Record<TesterArea, Charter> = {
     name: "Design tester",
     covers: "looks and ease of use",
     brief: `Your area: how the app looks, and how easy it is to use. You are shown a picture of each page as well as its text.
-- Look at every main page, then again on a phone's screen. Is anything cut off, overlapping, squeezed, out of line, too small or too pale to read, or outside the screen?
+- Look at every main page, then again on a phone's screen. Is anything cut off, overlapping, under a fixed bar, squeezed, out of line, too small or too pale to read, or outside the screen?
 - Look as a newcomer would. Is it clear within seconds what the page is for and what to do next? Does the main button stand out? Are the words plain, or only clear to the people who built it?
 - After every press, does the app say what happened: that it is working, that it worked, or what went wrong and where?
 - Is the same thing called the same, coloured the same and in the same place on every page?
@@ -140,9 +140,11 @@ ${briefOf(tester)}
 ${focus ? `What the team asked for: ${focus}\nTest that first, then the rest of your area.\n` : ""}
 How to work:
 - Do what a user of the app has to do first (sign up, set up) quickly, then get on with your area. If there are other testers, they have the other areas.
+- In your area, start with one full round of the app's main thing (make, open, edit, delete), then paying, then a second person's access. Try a phone's screen by the middle of your steps.
 - Before each step, know what should happen. After it, compare with what the page shows, word for word and number for number.
 - The moment something is wrong, say so in "problem" with that turn, and go on testing. "what": what happened, with the exact words, numbers and names on the page. "expected": what should have happened. "severity": ${SEVERITIES}.
 - Report only what you saw. If it could be your own slip, do it once more first. Report each problem once.
+- An action that works but says nothing (a save, a sent invite) is a problem too.
 - An app refusing wrong input, clearly, is right. So is a page that asks you to sign in.
 - Don't repeat what you have checked. Below each page you are told what you haven't tried yet.
 

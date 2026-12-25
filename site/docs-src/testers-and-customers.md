@@ -32,7 +32,7 @@ With Claude Code or Codex, say it in your own words instead: *"Test http://local
 
 `customers` is a number, or a list that says who each one is. With a list, Debutly gives each person a name and a background and keeps to your description. The report shows how each one fared, so you can see that the nurse found nothing while the developers did.
 
-With a number, Debutly makes up people like the ones in `icp`. Customers need a `goal` and an `icp`. When you describe each one, both can be left out: each person then goes after what you described.
+With a number, Debutly makes up people like the ones in `icp`. Customers need a `goal` and an `icp`. When you describe each one, both can be left out: each person then goes after what you described. In a run with testers too, `goal` is also what they test first.
 
 Some customers use a phone, and the first few have an access need (`"inclusion": "off"` leaves those out).
 
@@ -55,7 +55,7 @@ Given a number, testers share the areas. With two, one takes `function` and one 
 
 ## The page check
 
-After the testers, Debutly opens every page they found, without any AI, signed out and signed in. It measures loading times, follows links, and looks for missing images, images without a description, pages too wide for a phone, cookies and headers that are set wrong, and private pages that open for a stranger. It only opens pages: it never submits a form or follows a link that signs out or deletes.
+After the testers, Debutly opens every page they found, without any AI, signed out and signed in. It measures loading times, follows links, and looks for missing images, images without a description, pages too wide for a phone, cookies and headers that are set wrong, and private pages that open for a stranger. With `--queue` it runs on the machine that started the run, once the workers are done. It only opens pages: it never submits a form or follows a link that signs out or deletes.
 
 ## Which to use
 

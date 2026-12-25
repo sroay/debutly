@@ -45,6 +45,7 @@ export async function groupReported(judge: LlmClient, findings: Finding[]): Prom
   const gone = new Set<Finding>();
   for (const group of groups) {
     const [first, ...others] = group.map((i) => reported[i]).sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+    const cause = [first, ...others].find((f) => f.sandboxCause)?.sandboxCause;
     const hitBy = [...new Set([first, ...others].flatMap((f) => f.hitBy))];
     merged.set(first, {
       ...first,
@@ -54,6 +55,8 @@ export async function groupReported(judge: LlmClient, findings: Finding[]): Prom
       evidence: [first, ...others].flatMap((f) => f.evidence),
       // Two people who saw it on their own are worth more than one who saw it twice.
       confidence: hitBy.length > 1 ? "high" : first.confidence,
+      // One of them named what the test environment lacks; the others only saw that it failed.
+      ...(cause ? { sandboxCause: cause } : {}),
     });
     for (const f of others) gone.add(f);
   }

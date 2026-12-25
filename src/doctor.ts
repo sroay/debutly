@@ -1,5 +1,7 @@
 // `debutly doctor`: is everything in place for a run? Each check says what to do when it fails.
-import { CONFIG_FILE, readConfig, type DebutlyConfig } from "./config";
+import { CONFIG_FILE, configArgs, readConfig, type DebutlyConfig } from "./config";
+import { resolveRunSize } from "./cost/tiers";
+import { crewFor, inWords, missingSettings } from "./crew/crew";
 import { keyCreditsLeft } from "./llm/credits";
 import { isOpenRouter } from "./llm/openrouter";
 
@@ -74,6 +76,22 @@ async function appAnswers(url: string, fetchFn: typeof fetch): Promise<Check> {
   }
 }
 
+/** Would a run take this file? By the run's own rules, so that both say the same. */
+function configCheck(config: DebutlyConfig): Check {
+  try {
+    configArgs(config); // refuses a setting it doesn't know
+    const crew = crewFor(config);
+    const missing = missingSettings(crew, config);
+    if (missing.length) return { status: "fail", label: `${CONFIG_FILE} has no ${missing.join(", ")}`, detail: `A run needs ${inWords(missing)}.` };
+    const customers = crew.as === "tester" ? 0 : resolveRunSize({ tier: config.tier as string | undefined, units: crew.customers }).units;
+    const kind = config.unit === "business" ? ["business", "businesses"] : ["customer", "customers"];
+    const who = [customers ? `${customers} ${kind[customers === 1 ? 0 : 1]}` : "", crew.testers.length ? `${crew.testers.length} tester${crew.testers.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    return { status: "ok", label: `${CONFIG_FILE}: ${who}${config.goal ? `, "${config.goal}"` : ""}` };
+  } catch (err) {
+    return { status: "fail", label: `${CONFIG_FILE}: ${(err instanceof Error ? err.message : String(err)).replace(`${CONFIG_FILE}: `, "")}` };
+  }
+}
+
 export async function runChecks(d: DoctorDeps): Promise<Check[]> {
   const checks: Check[] = [];
   checks.push(
@@ -111,12 +129,7 @@ export async function runChecks(d: DoctorDeps): Promise<Check[]> {
     checks.push({ status: "warn", label: `No ${CONFIG_FILE} here`, detail: "Run npx debutly init to create one, or pass --url, --goal and --icp to each run." });
     return checks;
   }
-  const missing = (["url", "goal", "icp"] as const).filter((k) => !config[k]);
-  checks.push(
-    missing.length
-      ? { status: "fail", label: `${CONFIG_FILE} has no ${missing.join(", ")}`, detail: "Every run needs the app's address, a goal and who the customers are." }
-      : { status: "ok", label: `${CONFIG_FILE}: "${config.goal}"` },
-  );
+  checks.push(configCheck(config));
   if (typeof config.url === "string") {
     if (looksLikeProduction(config.url)) {
       checks.push({

@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { COVERED, NOT_BY_KEYBOARD } from "../browser/execute";
 import { SLOW_FOLLOWED_MS } from "../browser/signals";
 import type { BlockedCall } from "../sandbox/outbox";
 import type { Confidence, Finding, FindingKind, InclusionNeed, InteractiveElement, Observation, Problem, Session, Severity, Signal, Step } from "../types";
+import { headline } from "./headline";
 import { unlabeledCriteria } from "./wcag";
 
 const CRITICAL_PATH = /(sign-?up|sign-?in|log-?in|register|onboarding|auth|pricing|checkout|billing|payment|invite)/i;
@@ -30,9 +32,7 @@ const BASE_SEVERITY: Record<FindingKind, Severity> = {
   reported: "minor",
 };
 // What the browser measures, not what an agent made of the page: one measurement is enough.
-export const MEASURED: ReadonlySet<FindingKind> = new Set(["a11y_unlabeled", "covered", "keyboard", "focus_obscured", "reflow", "language", "zoom", "hidden_focus", "live_link", "broken_link", "broken_image", "missing_alt", "setting", "open_page"]);
-/** Said by a tester, whose job is to say it, rather than worked out from what an agent did. */
-const REPORT_TITLE_CHARS = 140;
+export const MEASURED: ReadonlySet<FindingKind> = new Set(["a11y_unlabeled", "covered", "keyboard", "focus_obscured", "reflow", "language", "zoom", "hidden_focus", "live_link", "broken_link", "broken_image", "missing_alt", "setting", "open_page", "dead_control"]);
 /** A page that took this much less time for someone else was probably slow only the first time. */
 const FIRST_TIME_RATIO = 0.4;
 /** Sideways overflow this small is reported, but never raised above minor. */
@@ -59,6 +59,8 @@ const UNREACHABLE =
 const QUOTE_CHARS = 160;
 const SEVERITY_RANK: Record<Severity, number> = { blocker: 0, major: 1, minor: 2 };
 const CONFIDENCE_RANK: Record<Confidence, number> = { high: 0, medium: 1, low: 2 };
+const MISSING_KEY_CAUSE = "missing key: ";
+const MADE_UP_CAUSE = "made-up site: ";
 const STUCK_REPEATS = 3;
 // Server and browser share a clock in a throwaway environment; allow for background work finishing late.
 const SANDBOX_SLACK_MS = 2000;
@@ -75,12 +77,16 @@ const originOf = (url: string) => {
   }
 };
 
+/** A path with :id for each record's id in it. */
+const withoutIds = (path: string) =>
+  path
+    .split(/(?=[/?#])/)
+    .map((part) => (part[0] === "/" && ID_SEGMENT.test(part.slice(1)) ? "/:id" : part))
+    .join("");
+
 const pathOf = (url: string) => {
   try {
-    return new URL(url).pathname
-      .split("/")
-      .map((segment) => (ID_SEGMENT.test(segment) ? ":id" : segment))
-      .join("/");
+    return withoutIds(new URL(url).pathname);
   } catch {
     return url;
   }
@@ -108,7 +114,10 @@ interface Candidate {
   severity: Severity;
   wcag?: string[];
   control?: Finding["control"];
+  sandboxCause?: string[];
 }
+
+const slowPageSignature = (pagePath: string, slowNetwork: boolean) => `slow:${slowNetwork ? "slow" : "normal"}:${pagePath}`;
 
 function fromSignal(signal: Signal): Candidate | null {
   const pagePath = pathOf(signal.url);
@@ -171,9 +180,9 @@ function fromSignal(signal: Signal): Candidate | null {
       };
     case "check":
       return {
-        signature: `check:${signal.check}:${signal.subject}`,
+        signature: `check:${signal.check}:${withoutIds(signal.subject)}`,
         kind: signal.check === "phone_width" ? "reflow" : signal.check,
-        title: signal.title,
+        title: signal.title.replace(/(?<=^|\s)\/\S*/g, withoutIds),
         detail: signal.detail,
         pagePath,
         severity: signal.severity ?? BASE_SEVERITY[signal.check === "phone_width" ? "reflow" : signal.check],
@@ -194,7 +203,7 @@ function fromSignal(signal: Signal): Candidate | null {
       }
       const connection = signal.slowNetwork ? " on a slow connection" : "";
       return {
-        signature: `slow:${signal.slowNetwork ? "slow" : "normal"}:${pagePath}`,
+        signature: slowPageSignature(pagePath, signal.slowNetwork),
         kind: "slow_load",
         title: signal.finished ? `${pagePath} took ${seconds} s to load${connection}` : `${pagePath} still hadn't loaded after ${seconds} s${connection}`,
         detail: `${signal.slowNetwork ? "On a slow connection (500 kbit/s, 400 ms round trips, like weak mobile data)" : "On a normal connection"}, ${pagePath} ${signal.finished ? `took ${seconds} s before the page arrived` : `had not arrived after ${seconds} s, so the agent went on with whatever was on screen`}. Until then a visitor sees a blank or half-drawn page, and many leave.${weightNote(signal.assets)}`,
@@ -227,6 +236,8 @@ const NAMED_CONTROLS: Record<string, string> = {
   "input:url": "web address field",
 };
 
+/** Begins the part of a noted problem that says what should have happened; the report's first section quotes it. */
+export const EXPECTED = "Expected: ";
 /** Said of a slow page whose scripts and styles came mostly uncompressed; the report's next step looks for it. */
 export const UNCOMPRESSED = "came uncompressed";
 const kb = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`);
@@ -241,24 +252,48 @@ function weightNote(assets: Extract<Signal, { kind: "slow_load" }>["assets"]): s
   return ` By then it had received ${kb(assets.bytes)} of scripts and styles, compressed.`;
 }
 
+/** The same words on the same page are the same problem, in this run and the next. */
+const reportedSignature = (what: string, pagePath: string) =>
+  `reported:${pagePath}:${createHash("sha256").update(what.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()).digest("hex").slice(0, 12)}`;
+
 /** What an agent said was wrong, as a finding of its own; the same thing said by others is merged later. */
-function fromProblem(problem: Problem, step: Step, s: Session, pagePath: string): Candidate {
+function fromProblem(problem: Problem, s: Session, pagePath: string, environment: { causes: string[]; sure: boolean }): Candidate {
   const what = problem.what.replace(/\s+/g, " ").trim();
-  const first = /^.+?[.!?](?=\s|$)/.exec(what)?.[0] ?? what;
+  const title = headline(what);
   const who = s.tester ? `the ${s.personaName.toLowerCase()}` : `${s.personaName}, a customer`;
+  const { causes, sure } = environment;
   return {
-    signature: `reported:${s.agentId}:${step.index}`,
+    signature: reportedSignature(what, pagePath),
     kind: "reported",
-    title: first.length > REPORT_TITLE_CHARS ? `${first.slice(0, REPORT_TITLE_CHARS - 1)}…` : first.replace(/\.$/, ""),
-    detail: [what === first || what === first.replace(/\.$/, "") ? "" : what, problem.expected ? `Expected: ${problem.expected.replace(/\s+/g, " ").trim()}` : "", `Said by ${who}, on ${pagePath}.`].filter(Boolean).join("\n\n"),
+    title,
+    detail: [
+      what.replace(/\.$/, "") === title ? "" : what,
+      problem.expected ? `${EXPECTED}${problem.expected.replace(/\s+/g, " ").trim()}` : "",
+      causes.length && !sure ? `A request failed just before, and the test environment explains that failure (${causes.join("; ")}). If that is what was seen here, it probably doesn't happen on the real app.` : "",
+      `Said by ${who}, on ${pagePath}.`,
+    ].filter(Boolean).join("\n\n"),
     pagePath,
     severity: problem.severity ?? BASE_SEVERITY.reported,
+    ...(sure ? { sandboxCause: causes } : {}),
   };
 }
 
 /** Testers send wrong input and open pages they may not see on purpose; being refused is the app at work. */
 const refusedOnPurpose = (s: Session, step: Step, signal: Signal) =>
   !!s.tester && s.tester !== "sweep" && signal.kind === "http_error" && signal.status < 500 && !(step.action.type === "click" && signal.status === 404 && pathOf(signal.requestUrl) === pathOf(signal.url));
+
+/** The page check reopens addresses that agents made up; the app is right to refuse those. */
+const refusedToCheck = (s: Session, step: Step, signal: Signal) =>
+  s.tester === "sweep" && !!step.guessedUrl && signal.kind === "http_error" && [401, 403, 404].includes(signal.status);
+
+/** Whether a press got no answer of any kind: not on the page, by its next look either, nor beside it. */
+export function pressedInVain(step: Step, next: Step | undefined): boolean {
+  if (!step.noEffect || step.invalid?.length || step.newTab || step.signals.some((g) => g.kind === "dialog" || g.kind === "download")) return false;
+  return !next || (next.observation.text === step.observation.text && next.observation.url === step.observation.url);
+}
+
+/** The pages that arrived with a step, and how long each took: the session's first page comes with its first step. */
+export const loadsOf = (step: Step) => [step.firstLoad, step.load].filter((l) => l !== undefined);
 
 /** What to call a control that has no name, or undefined when it doesn't need one. */
 function unlabeledControl(role: string): string | undefined {
@@ -439,6 +474,36 @@ function madeUpSite(signal: Signal, sites: Set<string>, sandbox: boolean): strin
   return [...sites].find((site) => body.includes(site));
 }
 
+/** A failure the test environment explains, as an agent met it. */
+interface EnvironmentFailure {
+  stepIndex: number;
+  pagePath: string;
+  causes: string[];
+  /** The app's own words, when its answer had any. */
+  message: string;
+}
+
+const flat = (text: string) => text.toLowerCase().replace(/\s+/g, " ");
+
+/** Whether an agent's note is about this failure: it has the app's words, or names the key, site or host. */
+function speaksOf(what: string, { causes, message }: EnvironmentFailure): boolean {
+  if (message && flat(what).includes(flat(message).replace(/…$/, ""))) return true;
+  return causes.some((c) => (c.startsWith(MISSING_KEY_CAUSE) ? MISSING_KEY.test(what) : flat(what).includes(c.replace(MADE_UP_CAUSE, ""))));
+}
+
+/**
+ * The test environment's part in what an agent noted. Sure when the note speaks of a failure the
+ * environment caused; only possible when such a failure came just before it on that page.
+ */
+function environmentOf(what: string, stepIndex: number, pagePath: string, failures: EnvironmentFailure[], sandbox: boolean): { causes: string[]; sure: boolean } {
+  const spoken = failures.find((f) => speaksOf(what, f));
+  if (spoken) return { causes: spoken.causes, sure: true };
+  // Answered with a 400, whose words aren't kept: the note is all there is.
+  const off = sandbox ? PROVIDER_OFF.exec(what)?.[0] : undefined;
+  if (off) return { causes: [`${MISSING_KEY_CAUSE}${off}`], sure: true };
+  return { causes: failures.find((f) => f.stepIndex === stepIndex - 1 && f.pagePath === pagePath)?.causes ?? [], sure: false };
+}
+
 /**
  * What a page says about its language and direction. A missing lang is site-wide, so it is one
  * finding; Arabic marked as another language, or laid out left to right, is per page. Pages
@@ -554,6 +619,31 @@ function blockedDuring(signal: Signal, blocked: BlockedCall[]): string[] {
   return blocked.filter((b) => b.at >= from && b.at <= to).map((b) => b.host);
 }
 
+/** Why a failed request is the test environment's doing, as a finding's sandboxCause says it; empty when it isn't. */
+function environmentCauses(signal: Signal, sites: Set<string>, opts: DetectOptions): string[] {
+  const missing = missingKey(signal, opts.sandbox ?? false);
+  const madeUp = madeUpSite(signal, sites, opts.sandbox ?? false);
+  return [...blockedDuring(signal, opts.blocked ?? []), ...(missing ? [`${MISSING_KEY_CAUSE}${missing}`] : []), ...(madeUp ? [`${MADE_UP_CAUSE}${madeUp}`] : [])];
+}
+
+/** A dead link that agents also followed is one fault: the finding that names the link takes in the bare HTTP error. */
+function mergeDeadLinks(found: Map<string, Finding>): void {
+  for (const [signature, link] of found) {
+    const target = /^check:broken_link:(.+)$/.exec(signature)?.[1];
+    if (!target) continue;
+    for (const status of [404, 410]) {
+      const error = found.get(`http:${status}:${target}`);
+      if (!error) continue;
+      for (const e of error.evidence) {
+        if (link.hitBy.includes(e.agentId)) continue;
+        link.hitBy.push(e.agentId);
+        link.evidence.push(e);
+      }
+      found.delete(error.signature);
+    }
+  }
+}
+
 export function detectFindings(sessions: Session[], opts: DetectOptions = {}): Finding[] {
   const visitors = new Map<string, Set<string>>();
   const found = new Map<string, Finding>();
@@ -569,6 +659,11 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     if (!f) {
       f = { ...c, hitBy: [], visitors: 0, confidence: "low", evidence: [] };
       found.set(c.signature, f);
+    } else if (SEVERITY_RANK[c.severity] < SEVERITY_RANK[f.severity]) {
+      // The worst telling is the one to show, with the step it happened at.
+      Object.assign(f, c);
+      f.evidence = [{ agentId, stepIndex }, ...f.evidence.filter((e) => e.agentId !== agentId)];
+      if (!f.hitBy.includes(agentId)) f.hitBy.push(agentId);
     }
     if (!f.hitBy.includes(agentId)) {
       f.hitBy.push(agentId);
@@ -576,8 +671,13 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     }
   };
 
-  // How long each page took, every time someone came to it.
+  // How long each page took, every time someone came to it, by the signature its finding would
+  // have: a slow connection is no measure for a normal one.
   const loads = new Map<string, number[]>();
+  const timed = (url: string, ms: number, slowNetwork: boolean) => {
+    const key = slowPageSignature(pathOf(url), slowNetwork);
+    loads.set(key, [...(loads.get(key) ?? []), ms]);
+  };
   for (const s of sessions) {
     const sweep = s.tester === "sweep";
     // The app's own pages are where it started; a sign-in server's raw error page is not one of them.
@@ -588,6 +688,8 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     const covered = new Map<string, number>();
     // Websites this agent gave for its company so far.
     const sites = new Set<string>();
+    // Failures it met that the test environment explains.
+    const environmentFailures: EnvironmentFailure[] = [];
     // What the agent has typed into each field on the page it is on.
     let typedOn = "";
     const typed = new Map<string, string>();
@@ -604,29 +706,26 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
         const el = step.observation.elements.find((e) => e.id === id);
         typed.set(el?.ax?.name || el?.name || el?.role || `field ${id}`, step.action.text);
       }
-      if (step.load) loads.set(pathOf(step.load.url), [...(loads.get(pathOf(step.load.url)) ?? []), step.load.ms]);
+      for (const load of loadsOf(step)) timed(load.url, load.ms, s.inclusion === "slow_connection");
       // The page check looks at a page and presses nothing: its visit says nothing against what an agent ran into.
       if (!sweep) {
         if (!visitors.has(pagePath)) visitors.set(pagePath, new Set());
         visitors.get(pagePath)!.add(s.agentId);
       }
-      if (step.problem) record(fromProblem(step.problem, step, s, pagePath), s.agentId, step.index);
 
       for (const signal of step.signals) {
-        if (guessedMissing(step, signal) || refusedOnPurpose(s, step, signal)) continue;
+        if (signal.kind === "slow_load" && !signal.request) timed(signal.url, signal.ms, signal.slowNetwork);
+        const causes = environmentCauses(signal, sites, opts);
+        if (causes.length) environmentFailures.push({ stepIndex: step.index, pagePath: pathOf(signal.url), causes, message: signal.kind === "http_error" && signal.body ? said(signal.body) : "" });
+        if (guessedMissing(step, signal) || refusedOnPurpose(s, step, signal) || refusedToCheck(s, step, signal)) continue;
         const c = fromSignal(signal);
         if (!c) continue;
         record(c, s.agentId, step.index);
         if (c.kind === "http_error") {
           const tally = sandbox.get(c.signature) ?? { occurrences: 0, explained: 0, causes: new Set<string>() };
-          const hosts = blockedDuring(signal, opts.blocked ?? []);
-          const missing = missingKey(signal, opts.sandbox ?? false);
-          const madeUp = madeUpSite(signal, sites, opts.sandbox ?? false);
           tally.occurrences++;
-          if (hosts.length || missing || madeUp) tally.explained++;
-          for (const h of hosts) tally.causes.add(h);
-          if (missing) tally.causes.add(`missing key: ${missing}`);
-          if (madeUp) tally.causes.add(`made-up site: ${madeUp}`);
+          if (causes.length) tally.explained++;
+          for (const cause of causes) tally.causes.add(cause);
           sandbox.set(c.signature, tally);
           const arabic = [...typed].map(([field, text]) => arabicField(field, text)).filter((f) => f !== undefined);
           if (signal.kind === "http_error" && REFUSED_INPUT.has(signal.status) && arabic.length) {
@@ -635,6 +734,12 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
             arabicInput.set(c.signature, byAgent);
           }
         }
+      }
+
+      if (step.problem) {
+        const environment = environmentOf(step.problem.what, step.index, pagePath, environmentFailures, opts.sandbox ?? false);
+        // Said of the page as this step found it, so the step before is the one that led there and has its picture.
+        record(fromProblem(step.problem, s, pagePath, environment), s.agentId, Math.max(step.index - 1, 0));
       }
 
       for (const c of unnamedControls(step.observation.elements, pagePath)) record(c, s.agentId, step.index);
@@ -697,10 +802,7 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
         );
       }
 
-      // A button that sent nothing and left the page as it was, and still as it was at
-      // the agent's next look.
-      const next = s.steps[step.index + 1];
-      if (acted && step.noEffect && !(next && (next.observation.text !== step.observation.text || next.observation.url !== step.observation.url))) {
+      if (acted && pressedInVain(step, s.steps[step.index + 1])) {
         const control = `${acted.role} "${acted.name || acted.ax?.name || acted.icon || ""}"`;
         record(
           {
@@ -785,19 +887,31 @@ export function detectFindings(sessions: Session[], opts: DetectOptions = {}): F
     }
   }
 
+  mergeDeadLinks(found);
+
+  // Testers and the page check do what customers don't, so how few met a thing says nothing against it.
+  const testers = new Set(sessions.filter((s) => s.tester).map((s) => s.agentId));
+  const sureOf = (f: Finding, pageVisitors: number): Confidence => {
+    if (MEASURED.has(f.kind)) return "high";
+    if (f.kind === "reported") return f.hitBy.length > 1 ? "high" : "medium";
+    const confidence = confidenceFor(f.hitBy.length / pageVisitors);
+    return confidence === "low" && f.hitBy.some((id) => testers.has(id)) ? "medium" : confidence;
+  };
+
   const needOf = new Map<string, InclusionNeed | undefined>(sessions.map((s) => [s.agentId, s.inclusion]));
   const findings = [...found.values()].map((f) => {
-    const pageVisitors = Math.max(visitors.get(f.pagePath)?.size ?? 0, f.hitBy.length);
+    const pageVisitors = new Set([...(visitors.get(f.pagePath) ?? []), ...f.hitBy]).size;
     const tally = sandbox.get(f.signature);
     const sandboxCause = tally && tally.explained === tally.occurrences ? [...tally.causes].sort() : undefined;
-    const confidence = MEASURED.has(f.kind) ? "high" : f.kind === "reported" ? "medium" : confidenceFor(f.hitBy.length / pageVisitors);
+    const confidence = sureOf(f, pageVisitors);
     // Covered only for the agent at 200% zoom: the layout at that size is the problem.
     const wcag = f.kind === "covered" && f.hitBy.every((a) => needOf.get(a) === "low_vision") ? ["1.4.4", "1.4.10"] : f.wcag;
     const arabic = arabicInput.get(f.signature);
     const detail = arabic ? f.detail + arabicInputNote([...arabic.values()][0], arabic.size, f.hitBy.length) : f.detail;
     if (f.kind === "slow_load" && !f.signature.startsWith("slow:answer:")) {
-      const quickest = Math.min(...(loads.get(f.pagePath) ?? []));
-      const slowest = Math.max(...(loads.get(f.pagePath) ?? []));
+      const times = loads.get(f.signature) ?? [];
+      const quickest = Math.min(...times);
+      const slowest = Math.max(...times);
       if (quickest < slowest * FIRST_TIME_RATIO && quickest < SLOW_FOLLOWED_MS) {
         const once = ` Another time it came in ${(quickest / 1000).toFixed(1)} s, so it may be slow only when first opened (a server waking up, or a development server building the page).`;
         return { ...f, detail: detail + once, severity: "minor" as const, visitors: pageVisitors, confidence };

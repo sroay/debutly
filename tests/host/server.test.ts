@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startFixture } from "../../fixture/server";
+import { testersFor, testerUnits } from "../../src/agent/tester";
 import { hostServer, type ServerDeps } from "../../src/host/server";
 
 const person = (name: string) => ({ name, background: "Runs a studio.", goal: "Sell templates.", patience: "medium", techSavvy: "high" });
@@ -210,8 +211,16 @@ describe("start_run", () => {
     const call = await connect();
     expect(await call("start_run", { ...start(), people: "many.json" })).toMatchObject({ isError: true, text: expect.stringContaining("30 customers") });
     const started = await call("start_run", { ...start(), people: "one.json" });
-    expect(started.text).toContain("the 1 people of an earlier run");
+    expect(started.text).toContain("1 customer of an earlier run");
     expect(started.text).toMatch(/p1 Guest 1: READY/);
+  }, 60_000);
+
+  it("meets a testers-only run's people again without being told a goal, customers or as", async () => {
+    await writeFile(join(folder, "people.json"), JSON.stringify(testerUnits(testersFor(1))));
+    const call = await connect();
+    const started = await call("start_run", { url: fx.url, people: "people.json" });
+    expect(started.text).toContain("1 tester of an earlier run");
+    expect(started.text).toMatch(/t1 All-round tester: READY/);
   }, 60_000);
 
   it("sends the outbox's token to the app or this machine only", async () => {

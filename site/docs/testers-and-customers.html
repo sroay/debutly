@@ -121,7 +121,7 @@
 <p>With Claude Code or Codex, say it in your own words instead: <em>&quot;Test <a href="http://localhost:3000">http://localhost:3000</a> with two testers and five customers: one looking for a finance job, two developers with different skills, one in retail and a nurse.&quot;</em></p>
 <h2 id="choosing-customers"><a class="anchor" href="#choosing-customers">Choosing customers</a></h2>
 <p><code>customers</code> is a number, or a list that says who each one is. With a list, Debutly gives each person a name and a background and keeps to your description. The report shows how each one fared, so you can see that the nurse found nothing while the developers did.</p>
-<p>With a number, Debutly makes up people like the ones in <code>icp</code>. Customers need a <code>goal</code> and an <code>icp</code>. When you describe each one, both can be left out: each person then goes after what you described.</p>
+<p>With a number, Debutly makes up people like the ones in <code>icp</code>. Customers need a <code>goal</code> and an <code>icp</code>. When you describe each one, both can be left out: each person then goes after what you described. In a run with testers too, <code>goal</code> is also what they test first.</p>
 <p>Some customers use a phone, and the first few have an access need (<code>&quot;inclusion&quot;: &quot;off&quot;</code> leaves those out).</p>
 <h2 id="choosing-testers"><a class="anchor" href="#choosing-testers">Choosing testers</a></h2>
 <p><code>testers</code> is a number from 1 to 5, or a list of up to 10 that says what each one looks at.</p>
@@ -160,7 +160,7 @@
 <p>Anything else is taken as your own words: <code>&quot;security&quot;</code>, <code>&quot;the Arabic version&quot;</code>, <code>&quot;what happens when someone cancels&quot;</code>. Those testers see pictures of the pages too.</p>
 <p>Given a number, testers share the areas. With two, one takes <code>function</code> and one takes <code>design</code>. With five, each has one area. A tester with more areas gets more steps.</p>
 <h2 id="the-page-check"><a class="anchor" href="#the-page-check">The page check</a></h2>
-<p>After the testers, Debutly opens every page they found, without any AI, signed out and signed in. It measures loading times, follows links, and looks for missing images, images without a description, pages too wide for a phone, cookies and headers that are set wrong, and private pages that open for a stranger. It only opens pages: it never submits a form or follows a link that signs out or deletes.</p>
+<p>After the testers, Debutly opens every page they found, without any AI, signed out and signed in. It measures loading times, follows links, and looks for missing images, images without a description, pages too wide for a phone, cookies and headers that are set wrong, and private pages that open for a stranger. With <code>--queue</code> it runs on the machine that started the run, once the workers are done. It only opens pages: it never submits a form or follows a link that signs out or deletes.</p>
 <h2 id="which-to-use"><a class="anchor" href="#which-to-use">Which to use</a></h2>
 <ul>
 <li><strong>After a change:</strong> testers for the area you changed, for example <code>&quot;testers&quot;: [&quot;forms&quot;]</code>.</li>

@@ -1,4 +1,4 @@
-import type { Locator, Page } from "playwright";
+import type { Dialog, Locator, Page } from "playwright";
 import type { Action, ActionResult, InteractiveElement, Observation } from "../types";
 import { OPEN_LAYER_SCRIPT } from "./observe";
 import { sampleFiles, sampleFor, type SampleKind } from "./samples";
@@ -471,6 +471,31 @@ const NOTHING_CHANGED = `(() => {
   return w.changes === 0 && !moved && strip((${PAGE_STATE})()) === strip(w.state);
 })()`;
 
+/**
+ * What a press can set off outside the page's own content, where NOTHING_CHANGED doesn't look: a
+ * file picker, a dialog, a download, another tab. A new tab is known by its first request too: the
+ * tab itself comes only once its page starts arriving.
+ */
+function watchOutside(page: Page): { seen: () => boolean; stop: () => void } {
+  let seen = false;
+  const note = () => void (seen = true);
+  // A dialog someone listens for stays open until it is answered: OK, as SignalCollector answers it.
+  const onDialog = (dialog: Dialog) => {
+    seen = true;
+    dialog.accept().catch(() => {}); // SignalCollector was first
+  };
+  const context = page.context();
+  page.on("filechooser", note).on("download", note).on("dialog", onDialog);
+  context.on("page", note).on("request", note);
+  return {
+    seen: () => seen,
+    stop: () => {
+      page.off("filechooser", note).off("download", note).off("dialog", onDialog);
+      context.off("page", note).off("request", note);
+    },
+  };
+}
+
 export async function execute(
   page: Page,
   action: Action,
@@ -483,6 +508,7 @@ export async function execute(
   const result: ActionResult = {};
   const allowed = onLocalTestApp(page, origin);
   await page.evaluate(LISTEN_INVALID).catch(() => {});
+  let outside: ReturnType<typeof watchOutside> | undefined;
   try {
     switch (action.type) {
       case "click":
@@ -502,12 +528,8 @@ export async function execute(
         } else if (action.type === "click") {
           const plain = opts.requests && !action.twice && BUTTON_ROLE.test(el.role) && !el.disabled;
           const before = page.url();
-          let picker = false;
-          const picking = () => (picker = true);
-          if (plain) {
-            page.on("filechooser", picking);
-            await page.evaluate(WATCH_CHANGES).catch(() => {});
-          }
+          if (plain) await page.evaluate(WATCH_CHANGES).catch(() => {});
+          if (plain) outside = watchOutside(page);
           try {
             // Not waiting here for a page it asks for: one slower than 5 s made the click itself
             // "fail". The loop waits for the page, and times it.
@@ -526,11 +548,10 @@ export async function execute(
             // Where it was, if it is still there: a button that went away, or was disabled, did its job.
             await locator.click({ timeout: 500, noWaitAfter: true }).catch(() => {});
           }
-          if (plain) {
+          if (outside) {
             await page.waitForTimeout(NOTHING_MS);
-            page.off("filechooser", picking);
             const still = (await page.evaluate(NOTHING_CHANGED).catch(() => false)) as boolean;
-            if (still && !picker && !opts.requests!() && page.url() === before) result.noEffect = true;
+            if (still && !outside.seen() && !opts.requests!() && page.url() === before) result.noEffect = true;
           }
         } else if (el.tag === "select") await choose(locator, action.text, allowed);
         else if (customDropdown) await pick(page, locator, action.text, allowed);
@@ -581,12 +602,17 @@ export async function execute(
     // Let async handlers (fetch after submit, deferred errors) surface their signals.
     await page.waitForTimeout(300);
     const invalid = ((await page.evaluate(READ_INVALID).catch(() => [])) as string[]) ?? [];
-    if (invalid.length) result.invalid = invalid;
+    if (invalid.length) {
+      result.invalid = invalid;
+      delete result.noEffect; // the browser's own bubble answered the press
+    }
     return result;
   } catch (err) {
     if (err instanceof Refused) return { blocked: err.message };
     if (err instanceof NotByKeyboard || err instanceof Unusable) return { error: err.message };
     const why = "id" in action ? await explainTimeout(page, action.id, err) : undefined;
     return { error: why ?? describeFailure(err), ...(result.focusObscured ? { focusObscured: result.focusObscured } : {}) };
+  } finally {
+    outside?.stop();
   }
 }

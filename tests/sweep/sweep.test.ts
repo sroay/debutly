@@ -5,8 +5,8 @@ import { testerUnits } from "../../src/agent/tester";
 import { execute } from "../../src/browser/execute";
 import { observe } from "../../src/browser/observe";
 import { detectFindings } from "../../src/detect/findings";
-import { isPrivate, runSweep } from "../../src/sweep/sweep";
-import { settingChecks } from "../../src/sweep/checks";
+import { runSweep, whyPrivate } from "../../src/sweep/sweep";
+import { saysNotFound, settingChecks } from "../../src/sweep/checks";
 import type { Session } from "../../src/types";
 import { startFaultyApp } from "../helpers/faulty-app";
 import { persona, scriptedAgents } from "../helpers/scripted-agents";
@@ -35,7 +35,7 @@ describe("the page check", () => {
       steps: [visit("/dashboard", "Dashboard\nDana\nOne\nTwo\nThree\nFour"), visit("/clients/1", "Client\nClient: Dana Fields\nPhone: 555 0100\nBalance: 120 EUR\nNotes: prefers mornings")],
     };
     const state = { cookies: [{ name: "faulty_session", value: "ok", domain: "127.0.0.1", path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" as const }], origins: [] };
-    session = await runSweep({ browser, origin: app.url, persona: checker, sessions: [member], state });
+    session = await runSweep({ browser, origin: app.url, persona: checker, sessions: [member], state, stateOf: "t1" });
     titles = detectFindings([session]).map((f) => f.title);
   }, 120_000);
 
@@ -50,7 +50,7 @@ describe("the page check", () => {
     expect(titles).toContain("Scripts can read the sign-in cookie");
   });
   it("finds a private page that opens for a stranger, and not one that sends them to sign in", () => {
-    expect(titles).toContain("/clients/1 opens without signing in");
+    expect(titles).toEqual(expect.arrayContaining([expect.stringMatching(/^\/clients\/(1|:id) opens without signing in$/)]));
     expect(titles.filter((t) => t.includes("/dashboard"))).toEqual([]);
   });
   it("reports a broken link once, not as an HTTP error too, and never opens Log out", () => {
@@ -64,10 +64,33 @@ it("takes a page for private only with reason to", () => {
   const visited = (...steps: ReturnType<typeof visit>[]): Session[] => [{ agentId: "p1", personaName: "A", goal: "", outcome: "success", outcomeNote: "", steps }];
   const before = visited(visit("/signup", ""), visit("/check-email", ""), visit("/app", ""), visit("/app/list", ""));
   const refused = new Set(["/app"]);
-  expect(isPrivate("/check-email", "Check your inbox", refused, before, app.url)).toBe(false);
-  expect(isPrivate("/app/list", "Rows", refused, before, app.url)).toBe(true);
+  expect(whyPrivate("/check-email", "Check your inbox", refused, before, app.url)).toBeUndefined();
+  expect(whyPrivate("/app/list", "Rows", refused, before, app.url)).toMatch(/only after signing in/);
   const typed = visited({ ...visit("/new", ""), action: { type: "fill", id: 1, text: "Dana Fields" } } as never, visit("/clients/1", ""));
-  expect(isPrivate("/clients/1", "Client Dana Fields", new Set(), typed, app.url)).toBe(true); // nothing is guarded, but it shows a stranger what was typed
+  expect(whyPrivate("/clients/1", "Client Dana Fields", new Set(), typed, app.url)).toMatch(/what an agent had typed/); // nothing is guarded, but it shows a stranger what was typed
+});
+
+it("doesn't take a page for private because of a search, a common word or something typed before signing in", () => {
+  const fill = (path: string, field: { role: string; name: string }, text: string) => ({ ...visit(path, ""), observation: { ...visit(path, "").observation, elements: [{ id: 1, tag: "input", ...field }] }, action: { type: "fill" as const, id: 1, text } });
+  const run = (...steps: Session["steps"]): Session[] => [{ agentId: "p1", personaName: "A", goal: "", outcome: "success", outcomeNote: "", steps }];
+  const title = { role: "input:text", name: "Title" };
+  const why = (steps: Session["steps"], refused: string[] = []) => whyPrivate("/jobs/9", "Senior Python developer, by Dana Fields", new Set(refused), run(...steps, visit("/jobs/9", "")), app.url);
+  expect(why([fill("/", { role: "input:search", name: "Jobs" }, "Senior Python")])).toBeUndefined();
+  expect(why([fill("/", { role: "input:text", name: "Job title or keyword" }, "Senior Python")])).toBeUndefined();
+  expect(why([fill("/new", title, "Python")])).toBeUndefined();
+  expect(why([visit("/jobs/9", ""), fill("/contact", title, "Dana Fields"), visit("/app", "")], ["/app"])).toBeUndefined();
+  expect(why([visit("/jobs/9", ""), visit("/app", ""), fill("/app/new", title, "Dana Fields")], ["/app"])).toBeDefined();
+});
+
+it("doesn't take an empty list for a page that doesn't exist", () => {
+  expect(saysNotFound("Acme", { heading: "Nothing here yet", words: 20 })).toBe(false);
+  expect(saysNotFound("Acme", { heading: "Page not found", words: 20 })).toBe(true);
+});
+
+it("takes only what signs people in for the sign-in cookie", () => {
+  const subjects = (name: string) => settingChecks({ url: "https://a.com/", headers: { "x-frame-options": "DENY", "x-content-type-options": "nosniff" }, cookies: [{ name, httpOnly: false, secure: true }] }).map((c) => c.subject);
+  for (const name of ["XSRF-TOKEN", "csrf_token", "next-auth.csrf-token", "__stripe_sid", "_hjSession_123"]) expect(subjects(name), name).toEqual([]);
+  for (const name of ["session", "connect.sid", "sb-abc-auth-token", "access_token"]) expect(subjects(name), name).toEqual(["cookie-httponly"]);
 });
 
 it("says which settings are wrong, and nothing when they are right", () => {

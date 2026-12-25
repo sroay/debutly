@@ -1,11 +1,13 @@
 import { describeAction } from "../agent/describe";
 import { describeProgress } from "../agent/progress";
 import { MEASURED } from "../detect/findings";
+import { headline } from "../detect/headline";
 import { describeCriterion } from "../detect/wcag";
 import { OUT_OF_CREDITS } from "../llm/types";
 import { languageName } from "../persona/language";
 import type { CustomerUnit, Finding, Session } from "../types";
 import { renderFixFirst, shotPath } from "./fix-first";
+import { plain, plainParagraphs } from "./text";
 import { customersOf, renderJourneys, renderTested, testersOf } from "./two-ways";
 
 /** Of a tester's long session, the steps that led up to what it found. */
@@ -27,11 +29,17 @@ function renderCost(usage: ReportInput["usage"], model?: string): string[] {
   return [`Cost: ${usage.costUsd !== undefined ? `$${usage.costUsd.toFixed(4)}` : "unknown"} (${tokens})  `];
 }
 
+/** Noticed as the agent first arrived, so no step led to it, and the first picture was taken after its first step. */
+function noticedOnArrival(f: Finding, session: Session): boolean {
+  const said = session.steps[0]?.problem;
+  return f.kind === "reported" && f.evidence[0].stepIndex === 0 && !!said && headline(said.what) === f.title;
+}
+
 function renderFinding(f: Finding, sessions: Session[]): string {
   const lines = [
-    `### [${f.severity.toUpperCase()}] ${f.title}`,
+    `### [${f.severity.toUpperCase()}] ${plain(f.title)}`,
     "",
-    f.detail,
+    plainParagraphs(f.detail),
     "",
     f.kind === "reported"
       ? `Noted by ${f.hitBy.length === 1 ? "one agent" : `${f.hitBy.length} agents`} (${f.confidence} confidence). Check it by hand.`
@@ -44,13 +52,14 @@ function renderFinding(f: Finding, sessions: Session[]): string {
   if (f.wcag?.length) lines.push("", `Related WCAG 2.2: ${f.wcag.map(describeCriterion).join(", ")}, for a person to check.`);
   const ev = f.evidence[0];
   const session = sessions.find((s) => s.agentId === ev?.agentId);
-  if (ev && session) {
+  if (ev && session && noticedOnArrival(f, session)) lines.push("", "Noticed on the first page, before the first step.");
+  else if (ev && session) {
     const all = session.steps.slice(0, ev.stepIndex + 1);
     // The page check's steps don't build on each other; only the last matters.
     const steps = session.tester === "sweep" ? [] : session.tester ? all.slice(-LAST_STEPS) : all;
-    if (steps.length) lines.push("", `Reproduction (${session.personaName}${steps.length < all.length ? `, after ${all.length - steps.length} earlier steps; all are in sessions.json` : ""}):`, "");
+    if (steps.length) lines.push("", `Reproduction (${plain(session.personaName)}${steps.length < all.length ? `, after ${all.length - steps.length} earlier steps; all are in sessions.json` : ""}):`, "");
     for (const step of steps) {
-      lines.push(`${step.index + 1}. ${describeAction(step.action, step.observation)} — "${step.reasoning}"`);
+      lines.push(`${step.index + 1}. ${plain(describeAction(step.action, step.observation))} — "${plain(step.reasoning)}"`);
     }
     const shot = session.steps[ev.stepIndex]?.screenshotPath;
     if (shot) lines.push("", `Screenshot: ${shotPath(shot)}`);
@@ -84,7 +93,7 @@ function renderUnits(units: CustomerUnit[], sessions: Session[]): string[] {
     const owner = mine.find((s) => s.agentId === u.owner.id);
     const team = mine.filter((s) => s.agentId !== u.owner.id);
     const inTeam = team.filter((s) => s.outcome === "success").length;
-    const missing = team.filter((s) => s.outcome !== "success").map((s) => `${s.personaName}: ${s.outcomeNote}`);
+    const missing = team.filter((s) => s.outcome !== "success").map((s) => plain(`${s.personaName}: ${s.outcomeNote}`));
     const b = u.business;
     const head = `**${b.name}** (${b.archetype}, ~${b.size} people, $${b.monthlyBudget}/mo): owner ${u.owner.name} ${owner ? OWNER_VERB[owner.outcome] : "did not run"}`;
     if (!team.length) return `- ${head}`;
@@ -113,7 +122,7 @@ function renderStops(sessions: Session[]): string {
       where = "";
     }
     const progress = describeProgress(s);
-    return [`- **${s.personaName}** ${verb}${where}: "${s.outcomeNote}"${progress ? ` ${progress}` : ""}`];
+    return [`- **${plain(s.personaName)}** ${verb}${where}: "${plain(s.outcomeNote)}"${progress ? ` ${plain(progress)}` : ""}`];
   });
   return lines.length ? lines.join("\n") : "_Every agent reached its goal._";
 }
@@ -158,7 +167,7 @@ function renderSandboxCaused(caused: Finding[]): string[] {
     "",
     `The test environment blocks the app from reaching real outside services and has none of its secret keys, so nothing leaks and nothing is charged. Each of these failures happened while it was blocking a call, or the app said a key was missing, or it couldn't reach a website the agent made up, so they probably don't happen on the real app. Check there if in doubt.`,
     "",
-    ...caused.flatMap((f) => [`### ${f.title}`, "", f.detail, "", sandboxCauseLine(f), ""]),
+    ...caused.flatMap((f) => [`### ${plain(f.title)}`, "", plainParagraphs(f.detail), "", plain(sandboxCauseLine(f)), ""]),
   ];
 }
 
@@ -192,7 +201,7 @@ export function renderReport(input: ReportInput): string {
     "",
     `| Persona | Role | Needs | Outcome | Note |`,
     `|---|---|---|---|---|`,
-    ...customers.map((s) => `| ${s.personaName} | ${s.role ?? "—"} | ${needLabel(s)} | ${s.outcome}${partsDone(s)} | ${s.outcomeNote} |`),
+    ...customers.map((s) => `| ${[s.personaName, s.role ?? "—", needLabel(s), `${s.outcome}${partsDone(s)}`, s.outcomeNote].map(plain).join(" | ")} |`),
     "",
     `## Where agents stopped`,
     "",
