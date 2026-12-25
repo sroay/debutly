@@ -5,6 +5,8 @@ export interface Reply {
   body?: string;
   status?: number;
   headers?: Record<string, string>;
+  /** How long the answer takes. Waited for, not busy: the test's own clock runs in this process. */
+  afterMs?: number;
 }
 
 /** An app of a few pages for one test. answer gets the path and whether the session cookie came with it. */
@@ -14,8 +16,10 @@ export async function startSmallApp(answer: (path: string, member: boolean) => R
     const path = new URL(req.url!, "http://x").pathname;
     const member = /session=ok/.test(req.headers.cookie ?? "");
     seen.push({ path, member });
-    const { body = "", status = 200, headers = {} } = answer(path, member) ?? { status: 404, body: "<h1>Page not found</h1>" };
-    res.writeHead(status, { "content-type": "text/html", ...headers }).end(`<!doctype html><html lang="en"><head><title>Small</title><meta name="viewport" content="width=device-width"></head><body>${body}</body></html>`);
+    const { body = "", status = 200, headers = {}, afterMs = 0 } = answer(path, member) ?? { status: 404, body: "<h1>Page not found</h1>" };
+    const send = () => res.writeHead(status, { "content-type": "text/html", ...headers }).end(`<!doctype html><html lang="en"><head><title>Small</title><meta name="viewport" content="width=device-width"></head><body>${body}</body></html>`);
+    if (afterMs) setTimeout(send, afterMs);
+    else send();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
