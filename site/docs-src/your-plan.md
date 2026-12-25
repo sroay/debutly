@@ -50,17 +50,18 @@ Any assistant that can start a local MCP server works the same way: the command 
 
 ## What it uses
 
-A run counts towards your plan's usage limits like any other work. Three customers with up to 40 steps each is a sensible first run. In our tests with Claude Haiku 5.5, each customer used about 80,000 tokens on a small app and about 210,000 on a longer journey through a full product (34 to 54 steps). A run is limited to 10 customers.
+A run counts towards your plan's usage limits like any other work. Three customers with up to 40 steps each is a sensible first run. In our tests with Claude Haiku 5.5, each customer used about 80,000 tokens on a small app and 130,000 to 230,000 on a longer journey through a full product (20 to 54 steps). A run is limited to 10 customers.
 
-Measured on 25 December 2026, on a small booking app:
+Measured on 25 December 2026, on a small booking app unless the row says otherwise:
 
 | Run | Tokens | Time |
 |---|---|---|
 | Claude Code, 2 testers and 5 customers, each played by a sub-agent | about 920,000 | 13 minutes |
 | Claude Code, 5 testers, each played by a sub-agent | about 740,000 | 12 minutes |
+| Claude Code, 5 customers going through a full job-search product (24 to 39 steps), each played by a sub-agent | about 910,000 | 18 minutes |
 | Codex, 1 tester and 1 customer, 15 steps each (31 turns) | about 1.3 million of input, nearly all of it cached | not measured |
 
-The Claude Code runs used sub-agents without the plugin, which has not been tried inside Claude Code yet.
+The Claude Code runs used sub-agents without the plugin. The plugin itself installs and its server connects in Claude Code 2.1; a whole run through it has not been tried yet.
 
 Pages go to the company whose assistant you use, under the terms of your plan. See [Data and privacy](/docs/data-and-privacy).
 
