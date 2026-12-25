@@ -41,6 +41,8 @@
 <ul>
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -69,6 +71,8 @@
 <ul>
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -95,11 +99,12 @@
     <main id="content" class="docs-page">
       <article class="prose">
 <h1>Models and costs</h1>
-<p>You bring your own model key and pay your provider directly. Debutly never sees your bill.</p>
+<p>You bring your own model key and pay your provider directly. Debutly never sees your bill. Or run it <a href="/docs/your-plan">on your Claude or ChatGPT plan</a>, with no key: then this page doesn&#39;t apply, and a run counts towards your plan&#39;s usage.</p>
 <h2 id="what-a-run-costs"><a class="anchor" href="#what-a-run-costs">What a run costs</a></h2>
 <p>Every run prints an estimate before it starts:</p>
-<pre><code class="language-text">Estimated cost: $0.03–$0.05 (3 agents × up to 30 steps on z-ai/glm-5.3-flash)
+<pre><code class="language-text">Estimated cost: $0.03–$0.05 (3 agents × up to 40 steps on z-ai/glm-5.3-flash)
 </code></pre>
+<p>Testers cost more than customers: they take more steps, read more of each page, and some are shown a picture of it every time. The estimate allows for that. With the default models, the two testers and five customers of <code>&quot;as&quot;: &quot;both&quot;</code> are estimated at $0.15 to $0.24.</p>
 <p>With the default models, a quick run of three agents usually costs a few cents. A business crew run on a real SaaS app (2 owners, 4 teammates) cost about $0.05. The report says what each run actually cost, and <code>npx debutly costs</code> shows your OpenRouter key&#39;s spend by day, week and month.</p>
 <h2 id="keeping-spending-in-check"><a class="anchor" href="#keeping-spending-in-check">Keeping spending in check</a></h2>
 <ul>
@@ -111,7 +116,7 @@
 <h2 id="the-models"><a class="anchor" href="#the-models">The models</a></h2>
 <p>With an OpenRouter key, Debutly uses:</p>
 <ul>
-<li><strong><code>z-ai/glm-5.3-flash</code></strong> for the agents, with low reasoning effort. It found as many seeded bugs as Gemini 3.8 Flash for about a quarter of the cost, taking about 40% more steps, which is why <code>maxSteps</code> defaults to 30.</li>
+<li><strong><code>z-ai/glm-5.3-flash</code></strong> for the agents, with low reasoning effort. It found as many seeded bugs as Gemini 3.8 Flash for about a quarter of the cost, taking about 40% more steps, which the default <code>maxSteps</code> allows for.</li>
 <li><strong><code>deepseek/deepseek-v4-flash</code></strong> to cast the customers and judge pages.</li>
 </ul>
 <p>Change them with <code>DEBUTLY_NAV_MODEL</code> and <code>DEBUTLY_JUDGE_MODEL</code>. Any model on OpenRouter works, and so does any OpenAI-compatible provider (<code>DEBUTLY_PROVIDER=openai-compatible</code> and <code>DEBUTLY_BASE_URL</code>) or Anthropic (<code>DEBUTLY_PROVIDER=anthropic</code>).</p>

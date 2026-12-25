@@ -332,6 +332,17 @@ it("uploads a sample photo to a file field, and a sample CV through a button in 
   expect(chosen[1]).toMatch(/^cv: sample-cv\.pdf application\/pdf \d+$/);
 });
 
+it("uploads the CV the agent wrote, and in Arabic too, but still a photo where it asked for one (2026-12-25)", async () => {
+  await page.goto(`${fx.url}/upload`);
+  const obs = await observe(page);
+  const cv = idOf(obs.elements, "Upload your CV");
+  for (const text of ["Grace Hall\nStaff nurse, Bristol", "ليلى حداد\nممرضة"]) expect(await execute(page, { type: "upload", id: cv, text }, obs, fx.url)).toEqual({});
+  expect(await execute(page, { type: "upload", id: idOf(obs.elements, "Profile photo"), file: "photo", text: "me" }, obs, fx.url)).toEqual({});
+  const chosen = await page.locator("#chosen li").allTextContents();
+  expect(chosen.slice(0, 2)).toEqual([expect.stringMatching(/^cv: my-document\.pdf application\/pdf \d+$/), expect.stringMatching(/^cv: my-document\.pdf application\/pdf \d{4,}$/)]);
+  expect(chosen[2]).toMatch(/^photo: sample-photo\.png/);
+});
+
 it("says so when what the agent clicked to upload opens no file picker", async () => {
   await page.goto(`${fx.url}/upload`);
   const obs = await observe(page);
@@ -510,3 +521,93 @@ it("hears what the browser's own bubble says when a submit finds a field invalid
   await execute(page, { type: "fill", id: idOf(obs.elements, "Password (min 8 chars)"), text: "Raj12345!" }, obs, fx.url);
   expect((await execute(page, { type: "click", id: idOf(obs.elements, "Create account") }, obs, fx.url)).invalid).toBeUndefined();
 }, 30_000);
+
+it("doesn't say a button did nothing when what it did is outside the page: a dialog, a download, a new tab, the browser's own bubble", async () => {
+  await page.context().route("https://help.example/**", (r) => r.fulfill({ contentType: "text/html", body: "Help" }));
+  await show(`<button onclick="alert('Saved')">Save</button>
+    <button onclick="const a = document.createElement('a'); a.href = window.URL.createObjectURL(new Blob(['a,b'])); a.download = 'list.csv'; a.click()">Export CSV</button>
+    <button onclick="window.open('https://help.example/', '_blank', 'noopener')">Help</button>
+    <button>Dead</button>
+    <form onsubmit="event.preventDefault()"><input type="password" aria-label="Password" minlength="8" required><button>Sign up</button></form>`);
+  let obs = await observe(page);
+  const press = async (name: string) => execute(page, { type: "click", id: idOf(obs.elements, name) }, obs, fx.url, undefined, { requests: () => 0 });
+  expect((await press("Dead")).noEffect).toBe(true);
+  // Nothing else is listening here, and the dialog must not be left open.
+  expect((await press("Save")).noEffect).toBeUndefined();
+  expect((await press("Export CSV")).noEffect).toBeUndefined();
+  expect((await press("Help")).noEffect).toBeUndefined();
+  await execute(page, { type: "fill", id: idOf(obs.elements, "Password"), text: "Raj1234" }, obs, fx.url);
+  obs = await observe(page);
+  // The focus is on the field already, and the browser leaves it there.
+  const refused = await press("Sign up");
+  expect(refused.invalid?.[0]).toMatch(/lengthen/);
+  expect(refused.noEffect).toBeUndefined();
+  for (const tab of page.context().pages()) if (tab !== page) await tab.close();
+  await page.context().unroute("https://help.example/**");
+}, 30_000);
+
+describe("a press whose effect the page's elements don't show", () => {
+  const press = async (html: string, name: string) => {
+    await page.goto(fx.url); // a secure address, which the clipboard needs
+    await page.setContent(html);
+    const obs = await observe(page);
+    return (await execute(page, { type: "click", id: idOf(obs.elements, name) }, obs, fx.url, undefined, { requests: () => 0 })).noEffect;
+  };
+  const list = `<div id="list" style="overflow:auto;width:200px;height:40px"><div style="width:2000px;height:900px">Items</div></div>`;
+
+  it.each([
+    ["scrolls a list", `document.getElementById('list').scrollBy({ left: 280 })`],
+    ["goes to the top, from the top", "window.scrollTo({ top: 0 })"],
+    ["prints", "window.print()"],
+    ["plays a sound", "new Audio('/none.wav').play().catch(() => {})"],
+    ["opens a date picker", "document.getElementById('day').showPicker()"],
+    ["copies a link", "navigator.clipboard.writeText('x').catch(() => {})"],
+    ["copies the old way", "document.execCommand('copy')"],
+    ["goes full screen", "document.documentElement.requestFullscreen().catch(() => {})"],
+    ["shakes a box", "document.getElementById('list').animate([{ opacity: 0 }, { opacity: 1 }], 100)"],
+    ["opens a popover", "document.getElementById('pop').showPopover()"],
+    ["asks where the person is", "navigator.geolocation.getCurrentPosition(() => {}, () => {})"],
+    ["asks to send notifications", "Notification.requestPermission()"],
+    ["records a voice", "navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => {})"],
+    ["signs in with a passkey", "navigator.credentials.get({ publicKey: { challenge: new Uint8Array(16) } }).catch(() => {})"],
+    ["plays faster", "document.querySelector('audio').playbackRate = 2"],
+    ["writes an email", "location.href = 'mailto:help@example.com'"],
+  ])("says nothing about a button that %s", async (_, js) => {
+    expect(await press(`${list}<input id="day" type="date"><div id="pop" popover>More</div><audio></audio><button onclick="${js}">Go</button>`, "Go")).toBeUndefined();
+  }, 30_000);
+
+  it("says nothing about a menu that opens by style alone, or a scroll inside a component", async () => {
+    expect(await press(`<style>ul { display: none } div:focus-within ul { display: block }</style><div><button>Menu</button><ul><li>Profile</li></ul></div>`, "Menu")).toBeUndefined();
+    const inside = `<x-list></x-list><script>
+      const root = document.querySelector('x-list').attachShadow({ mode: 'open' });
+      root.innerHTML = '${list}';
+    </script><button onclick="document.querySelector('x-list').shadowRoot.getElementById('list').scrollTop = 300">Down</button>`;
+    expect(await press(inside, "Down")).toBeUndefined();
+  }, 30_000);
+
+  it("says nothing on a page with a canvas or a frame in sight, where it can't see what changed", async () => {
+    expect(await press(`<canvas width="50" height="50"></canvas><button>Draw</button>`, "Draw")).toBeUndefined();
+    expect(await press(`<iframe srcdoc="Player"></iframe><button>Next</button>`, "Next")).toBeUndefined();
+    expect(await press(`<canvas hidden></canvas><iframe style="display:none"></iframe><iframe width="1" height="1"></iframe>${list}<button>Dead</button>`, "Dead")).toBe(true);
+  }, 30_000);
+
+  it("says nothing about a choice that is already on", async () => {
+    expect(await press(`<button aria-pressed="true">All</button><button aria-pressed="false">Open</button>`, "All")).toBeUndefined();
+    expect(await press(`<button aria-pressed="true">All</button><button aria-pressed="false">Open</button>`, "Open")).toBe(true);
+  }, 30_000);
+
+  it("still notices a dead button that is off the screen, or beside a chat launcher", async () => {
+    expect(await press(`<div style="height:1800px">Long page</div><button>Dead</button>`, "Dead")).toBe(true);
+    expect(await press(`<div style="height:200px;overflow:auto"><div style="height:600px">Long list</div><button>Dead</button></div>`, "Dead")).toBe(true);
+    const frame = (style: string) => `<div style="${style}"><iframe srcdoc="Chat" style="width:48px;height:48px"></iframe></div>`;
+    expect(await press(`<button>Dead</button>${frame("position:fixed;right:20px;bottom:20px")}`, "Dead")).toBe(true);
+    // A card field in the page, or in the box the button is in.
+    expect(await press(`<button>Clear</button>${frame("")}`, "Clear")).toBeUndefined();
+    expect(await press(`<div style="position:fixed;top:0">${frame("")}<button>Clear</button></div>`, "Clear")).toBeUndefined();
+  }, 30_000);
+
+  it("leaves the page's own functions as they were", async () => {
+    await press(`<button>Dead</button>`, "Dead");
+    expect(await page.evaluate("[window.print, HTMLMediaElement.prototype.play, Element.prototype.animate].every((f) => String(f).includes('[native code]'))")).toBe(true);
+  }, 30_000);
+});

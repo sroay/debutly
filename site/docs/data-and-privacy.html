@@ -41,6 +41,8 @@
 <ul>
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -69,6 +71,8 @@
 <ul>
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -104,7 +108,8 @@
 <li>a one-line note of each earlier step.</li>
 </ul>
 <p>The judge model receives your description of your customers, to cast the agents. When evaluators judge pages, it receives those pages&#39; text. <code>npx debutly init</code> sends up to 4,000 characters of your app&#39;s home page to it, to suggest who your customers are.</p>
-<p>Screenshots never go to a model. They stay in the run&#39;s folder, your database or your S3 storage.</p>
+<p>When Claude Code or Codex plays the customers <a href="/docs/your-plan">on your plan</a>, the same text goes to that assistant instead, and through it to its maker under your plan&#39;s terms. Debutly itself then contacts no model provider. Your assistant may also open the report&#39;s screenshots when it goes through the findings.</p>
+<p>Otherwise, screenshots never go to a model. They stay in the run&#39;s folder, your database or your S3 storage.</p>
 <h2 id="keeping-providers-from-storing-it"><a class="anchor" href="#keeping-providers-from-storing-it">Keeping providers from storing it</a></h2>
 <p>With an OpenRouter key, Debutly asks OpenRouter to route every request only to providers that <strong>keep no copy of prompts</strong> (zero data retention) and <strong>don&#39;t use them for training</strong>. On 23 October 2026 the recommended models (<code>z-ai/glm-5.3-flash</code>, <code>deepseek/deepseek-v4-flash</code> and <code>google/gemini-3.8-flash</code>) were all served that way at their usual price.</p>
 <ul>
@@ -117,10 +122,10 @@
 <li>Made-up names and details, written by the model for each persona.</li>
 <li>Email addresses at <code>agents.test</code>, or the domain you set with <code>emailDomain</code>. <code>.test</code> addresses can&#39;t receive real mail; your mail catcher picks it up.</li>
 <li>Passwords they make up, and the test card <code>4242 4242 4242 4242</code>.</li>
-<li>A sample photo and a sample document when a page asks for a file.</li>
+<li>A sample photo, or a document an agent wrote (a made-up CV, for example), when a page asks for a file.</li>
 </ul>
 <h2 id="keep-real-data-out"><a class="anchor" href="#keep-real-data-out">Keep real data out</a></h2>
-<p>Whatever is on a page the agents visit goes to the model provider and into screenshots. So:</p>
+<p>Whatever is on a page the agents visit goes to the model provider and into screenshots. The emails your app sends them and the start of text files they download (a CSV export, for example) go to the model provider too, and the start of the file is kept with the run. So:</p>
 <ul>
 <li><strong>Never point Debutly at production</strong>, or at a copy holding real customers&#39; data. Seed the test copy with made-up data.</li>
 <li><strong>Give the test copy test keys only</strong>, so nothing it does reaches a real payment, email or AI account.</li>

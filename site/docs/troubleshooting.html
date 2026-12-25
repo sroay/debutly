@@ -41,6 +41,8 @@
 <ul>
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -69,6 +71,8 @@
 <ul>
 <li><a href="/docs">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -97,7 +101,7 @@
 <h1>Troubleshooting</h1>
 <p>Start with <code>npx debutly doctor</code>: it checks most of what can go wrong and says what to do.</p>
 <h2 id="no-model-api-key"><a class="anchor" href="#no-model-api-key">&quot;No model API key&quot;</a></h2>
-<p>Put <code>DEBUTLY_API_KEY=…</code> in a <code>.env</code> file in the folder you run Debutly in, or set <code>OPENROUTER_API_KEY</code> in your shell. Get a key at <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>.</p>
+<p>Running from Claude Code or Codex needs no key: see <a href="/docs/your-plan">Use your plan</a>. Otherwise, put <code>DEBUTLY_API_KEY=…</code> in a <code>.env</code> file in the folder you run Debutly in, or set <code>OPENROUTER_API_KEY</code> in your shell. Get a key at <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>.</p>
 <h2 id="the-provider-rejects-the-api-key"><a class="anchor" href="#the-provider-rejects-the-api-key">&quot;The provider rejects the API key&quot;</a></h2>
 <p>The key is wrong, revoked or cut short. Copy it again in full, or create a new one.</p>
 <h2 id="the-ai-provider-account-is-out-of-credits"><a class="anchor" href="#the-ai-provider-account-is-out-of-credits">&quot;The AI provider account is out of credits&quot;</a></h2>
@@ -106,7 +110,7 @@
 <h2 id="no-allowed-providers-are-available-for-the-selected-model"><a class="anchor" href="#no-allowed-providers-are-available-for-the-selected-model">&quot;No allowed providers are available for the selected model&quot;</a></h2>
 <p>With OpenRouter, Debutly only uses providers that keep no copy of your prompts, and the model you chose has none. Pick one of the recommended models, or set <code>DEBUTLY_ZERO_RETENTION=off</code> to allow any provider. See <a href="/docs/data-and-privacy">Data and privacy</a>.</p>
 <h2 id="refusing-to-start-this-run-could-cost-up-to"><a class="anchor" href="#refusing-to-start-this-run-could-cost-up-to">&quot;Refusing to start: this run could cost up to…&quot;</a></h2>
-<p>The estimate is above <code>maxCost</code>. Raise <code>maxCost</code>, or make the run smaller with <code>--agents</code>, <code>--max-steps</code> or a smaller <code>--tier</code>.</p>
+<p>The estimate is above <code>maxCost</code>. Raise <code>maxCost</code>, or make the run smaller with <code>--customers</code>, <code>--testers</code>, <code>--max-steps</code> or a smaller <code>--tier</code>. When <code>debutly.json</code> sets <code>customers</code> (or <code>agents</code>), <code>--tier</code> doesn&#39;t change how many go: use <code>--customers</code> then.</p>
 <h2 id="nothing-answers-at-http-localhost-3000"><a class="anchor" href="#nothing-answers-at-http-localhost-3000">&quot;Nothing answers at <a href="http://localhost:3000">http://localhost:3000</a>&quot;</a></h2>
 <p>Start your app first, and check the address and port in <code>debutly.json</code>. In GitHub Actions, the step before the action must leave the app running; the action waits up to <code>wait-seconds</code> (180) for it.</p>
 <h2 id="agents-never-confirm-their-email"><a class="anchor" href="#agents-never-confirm-their-email">Agents never confirm their email</a></h2>
@@ -116,7 +120,7 @@
 <h2 id="teammates-are-not-invited"><a class="anchor" href="#teammates-are-not-invited">Teammates are &quot;not_invited&quot;</a></h2>
 <p>Their invite email didn&#39;t reach Mailpit by the time the owner finished. Check that the owner reached the invite step (its steps are in the report), and that invite emails go to the mail catcher. If the owner did invite them, that is a finding.</p>
 <h2 id="an-agent-ran-out-of-steps"><a class="anchor" href="#an-agent-ran-out-of-steps">An agent ran out of steps</a></h2>
-<p><code>budget_exhausted</code> means it used all of <code>maxSteps</code> (30). The report says how many parts of its goal it got done, and the page most of its last steps were on. If it got most parts done and was still going, the journey may need more steps: <code>--max-steps 50</code>. If it spent them going round on one page, look there first: the findings usually say why, such as a control something covers.</p>
+<p><code>budget_exhausted</code> means it used all of <code>maxSteps</code> (40 for a customer). The report says how many parts of its goal it got done, and the page most of its last steps were on. If it got most parts done and was still going, the journey may need more steps: <code>--max-steps 60</code>. If it spent them going round on one page, look there first: the findings usually say why, such as a control something covers.</p>
 <h2 id="lots-of-caused-by-the-test-environment"><a class="anchor" href="#lots-of-caused-by-the-test-environment">Lots of &quot;Caused by the test environment&quot;</a></h2>
 <p>That is your test copy working as intended: no real keys, outside calls blocked. Those failures are kept out of your findings. If one hides a real bug, check it on a staging copy with the real integration in test mode.</p>
 <h2 id="downloading-chromium-fails"><a class="anchor" href="#downloading-chromium-fails">Downloading Chromium fails</a></h2>

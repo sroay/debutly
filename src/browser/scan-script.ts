@@ -55,6 +55,29 @@ export const SCAN_SCRIPT = `(() => {
     const text = (el.innerText || '').replace(/\\s+/g, ' ').trim();
     return text.length <= 80 ? text : '';
   };
+  // Beyond the edge of the screen, where scrolling doesn't reach: a closed side menu's links are
+  // still in the page and look the same in a list as an open one's. An agent opened the menu, saw no
+  // difference, and was reported stuck on a page that worked (2026-12-24). An element inside a
+  // scrolling box (a carousel) can be scrolled to, so there the box itself is what is measured.
+  const root = document.documentElement;
+  const clips = (o) => o === 'hidden' || o === 'clip';
+  const pageScrollsX = root.scrollWidth > root.clientWidth && !clips(getComputedStyle(root).overflowX) && !(document.body && clips(getComputedStyle(document.body).overflowX));
+  const rtl = getComputedStyle(document.body || root).direction === 'rtl';
+  const offscreen = (el) => {
+    let x = el.getBoundingClientRect(), y = x, fixed = false;
+    if (!x.width && !x.height) return false;
+    for (let p = el; p && p !== document.body && p !== root; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (p !== el) {
+        if (/auto|scroll/.test(s.overflowX) && p.scrollWidth > p.clientWidth) x = p.getBoundingClientRect();
+        if (/auto|scroll/.test(s.overflowY) && p.scrollHeight > p.clientHeight) y = p.getBoundingClientRect();
+      }
+      if (s.position === 'fixed') { fixed = true; break; }
+    }
+    if (fixed) return x.right <= 0 || x.left >= innerWidth || y.bottom <= 0 || y.top >= innerHeight;
+    if (y.bottom + scrollY <= 0) return true;
+    return (x.right + scrollX <= 0 && !(rtl && pageScrollsX)) || (x.left >= innerWidth && !pageScrollsX);
+  };
   const out = [];
   let next = 0;
   // Ids from the last look stay on elements that have since gone out of sight; the same number
@@ -69,6 +92,7 @@ export const SCAN_SCRIPT = `(() => {
       el.setAttribute('data-debutly-id', String(id));
       const item = { id, role: 'clickable', name: text, tag: el.tagName.toLowerCase() };
       if (el.tabIndex < 0) item.tabbable = false;
+      if (offscreen(el)) item.offscreen = true;
       out.push(item);
       continue;
     }
@@ -99,6 +123,8 @@ export const SCAN_SCRIPT = `(() => {
     const placeholder = el.getAttribute('placeholder');
     const raw = labelled || placeholder || (isSelect ? '' : textOf(el).trim()) || el.getAttribute('title') || fileHint;
     const item = { id, role, name: raw.replace(/\\s+/g, ' ').trim().slice(0, 80), tag };
+    if (!fileField && offscreen(el)) item.offscreen = true;
+    if (tag === 'a' && /^https?:$/.test(el.protocol)) item.href = (el.origin === location.origin ? el.pathname + el.search + el.hash : el.href).slice(0, 300);
     // A placeholder is an example, not a label: screen readers read it as the field's name (a
     // password's dots as "13 bullet"), and it's gone once someone types.
     if (!labelled && placeholder) item.nameFrom = 'placeholder';
@@ -112,14 +138,18 @@ export const SCAN_SCRIPT = `(() => {
     if (isSelect) {
       const chosen = el.selectedOptions[0];
       item.value = chosen ? chosen.label.slice(0, 80) : '';
-      item.options = Array.from(el.options).slice(0, 30).map((o) => o.label.slice(0, 60));
+      item.options = Array.from(el.options).slice(0, 30).map((o) => o.label.slice(0, 120));
     }
     // What a person sees of a control's state: what a field holds (a password only as filled),
     // whether it can be edited, whether a box is ticked and whether a menu is open.
     const textField = tag === 'textarea' || (tag === 'input' && !['checkbox', 'radio', 'file', 'submit', 'button', 'reset', 'image', 'range', 'color'].includes(el.type));
     if (textField && el.value) {
       if (el.type === 'password') item.filled = true;
-      else item.value = el.value.slice(0, 60);
+      else {
+        // Cut without a word, a tester took it for the app's own limit (2026-12-25).
+        item.value = el.value.slice(0, 200);
+        if (el.value.length > 200) item.valueCut = el.value.length - 200;
+      }
     }
     if (textField && el.readOnly) item.readOnly = true;
     const ariaChecked = el.getAttribute('aria-checked');

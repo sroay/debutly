@@ -16,6 +16,10 @@ const LAYOUT_MS = 300;
 const MEASURE_SCRIPT = `(() => {
   const doc = document.documentElement;
   const view = doc.clientWidth;
+  // A page that cuts off what sticks out can't be pushed sideways, though its width still counts it:
+  // a closed side menu, a decoration past the edge.
+  const cuts = (el) => el && /^(hidden|clip)$/.test(getComputedStyle(el).overflowX);
+  if (cuts(doc) || cuts(document.body)) return { overflowPx: 0, widest: '', exception: '' };
   const overflowPx = Math.max(doc.scrollWidth, document.body ? document.body.scrollWidth : 0) - view;
   if (overflowPx <= 2) return { overflowPx: 0, widest: '', exception: '' };
   const inScroller = (el) => {
@@ -48,6 +52,27 @@ const MEASURE_SCRIPT = `(() => {
   };
 })()`;
 
+export type Overflow = Omit<ReflowCheck, "url" | "widthPx">;
+/** How far the page reaches past the window as it is now. */
+export const overflow = (page: Page) => page.evaluate(MEASURE_SCRIPT) as Promise<Overflow>;
+
+/** Looks at the page in a window of another size, and puts the window back; undefined if it couldn't be done. */
+export async function atSize<T>(page: Page, size: { width: number; height?: number }, look: () => Promise<T>): Promise<T | undefined> {
+  const before = page.viewportSize();
+  if (!before) return undefined;
+  try {
+    await page.setViewportSize({ width: size.width, height: size.height ?? before.height });
+    await page.waitForTimeout(LAYOUT_MS);
+    return await look();
+  } catch {
+    // The page changed under the measurement: this one goes without it.
+    return undefined;
+  } finally {
+    await page.setViewportSize(before).catch(() => {});
+    await page.waitForTimeout(LAYOUT_MS);
+  }
+}
+
 export class ReflowMeter {
   private readonly seen = new Set<string>();
   readonly checks: ReflowCheck[] = [];
@@ -58,16 +83,7 @@ export class ReflowMeter {
     const size = page.viewportSize();
     if (!size || !/^https?:/.test(url) || this.seen.has(url) || this.seen.size >= MAX_PAGES) return;
     this.seen.add(url);
-    try {
-      await page.setViewportSize({ width: REFLOW_WIDTH, height: size.height });
-      await page.waitForTimeout(LAYOUT_MS);
-      const measured = (await page.evaluate(MEASURE_SCRIPT)) as Omit<ReflowCheck, "url" | "widthPx">;
-      this.checks.push({ url, widthPx: REFLOW_WIDTH, ...measured });
-    } catch {
-      // The page changed under the measurement: this one goes without it.
-    } finally {
-      await page.setViewportSize(size).catch(() => {});
-      await page.waitForTimeout(LAYOUT_MS);
-    }
+    const measured = await atSize(page, { width: REFLOW_WIDTH }, () => overflow(page));
+    if (measured) this.checks.push({ url, widthPx: REFLOW_WIDTH, ...measured });
   }
 }

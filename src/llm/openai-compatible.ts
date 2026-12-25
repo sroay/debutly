@@ -24,9 +24,12 @@ const isRetryable = (status: number) => status === 429 || status >= 500;
 // reply that size is still plenty for most requests (an agent's is ~150 tokens), so ask again.
 const AFFORDABLE = /can only afford (\d+)/;
 const MIN_AFFORDABLE_TOKENS = 1024;
+const NO_PICTURES = /image|vision|multi-?modal|content.{0,40}(string|text)/i;
 
 export class OpenAiCompatibleLlm implements LlmClient {
   private outOfCredits?: OutOfCreditsError;
+  /** The model turned a picture down: it gets the text alone from then on. */
+  private blind = false;
 
   constructor(private readonly opts: OpenAiCompatibleOptions) {}
 
@@ -44,7 +47,7 @@ export class OpenAiCompatibleLlm implements LlmClient {
       JSON.stringify({
         model: this.opts.model,
         max_tokens: maxTokens,
-        messages: [{ role: "system", content: req.system }, ...req.messages],
+        messages: [{ role: "system", content: req.system }, ...req.messages.map((m, i) => (i === 0 && req.picture && !this.blind ? { role: m.role, content: [{ type: "image_url", image_url: { url: `data:image/jpeg;base64,${req.picture.toString("base64")}` } }, { type: "text", text: m.content }] } : m))],
         // OpenRouter's field is `reasoning: {effort}`; everyone else (OpenAI, Gemini's OpenAI
         // endpoint) takes `reasoning_effort` and refuses the whole request on an unknown field.
         ...(this.opts.reasoningEffort
@@ -85,6 +88,11 @@ export class OpenAiCompatibleLlm implements LlmClient {
         }
         this.outOfCredits = new OutOfCreditsError(text);
         throw this.outOfCredits;
+      }
+      if (req.picture && !this.blind && !isRetryable(res.status) && NO_PICTURES.test(text)) {
+        this.blind = true;
+        console.warn(`${this.opts.model} can't look at pictures, so testers judge the design by the page's text alone.`);
+        continue;
       }
       if (!isRetryable(res.status) || attempt >= MAX_ATTEMPTS) {
         throw new Error(`LLM HTTP ${res.status}: ${text}`);

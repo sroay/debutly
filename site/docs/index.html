@@ -41,6 +41,8 @@
 <ul>
 <li class="here"><a href="/docs" aria-current="page">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -69,6 +71,8 @@
 <ul>
 <li class="here"><a href="/docs" aria-current="page">Overview</a></li>
 <li><a href="/docs/quick-start">Quick start</a></li>
+<li><a href="/docs/your-plan">Use your plan</a></li>
+<li><a href="/docs/testers-and-customers">Testers and customers</a></li>
 <li><a href="/docs/configuration">Configuration</a></li>
 <li><a href="/docs/github-actions">GitHub Actions</a></li>
 </ul>
@@ -95,18 +99,20 @@
     <main id="content" class="docs-page">
       <article class="prose">
 <h1>Debutly docs</h1>
-<p>Debutly sends AI agents through a test copy of your web app, as if they were your first customers. In a real browser they sign up, confirm their email, pick a plan, invite teammates and use the product. Then they tell you what broke, where they got stuck and where they gave up, with the steps to reproduce each problem and screenshots.</p>
-<p>It runs on your machine or in your own GitHub Actions, with your own model key. A quick run costs a few cents.</p>
+<p>Debutly sends AI agents through a test copy of your web app, as if they were your first customers. In a real browser they sign up, confirm their email, pick a plan, invite teammates and use the product. Then they tell you what broke, where they got stuck and where they gave up, with the steps to reproduce each problem and screenshots. It can also send <a href="/docs/testers-and-customers">software testers</a>, who go looking for what is broken or badly set up.</p>
+<p>It runs on your machine, played by Claude Code or Codex on the plan you already have, or by a model of your choice with your own key. With a key, a quick run costs a few cents and can run unattended in GitHub Actions.</p>
 <h2 id="start-here"><a class="anchor" href="#start-here">Start here</a></h2>
 <ul>
 <li><strong><a href="/docs/quick-start">Quick start</a>.</strong> Your first run in about five minutes: <code>npx debutly init</code>, a key, <code>npx debutly</code>.</li>
+<li><strong><a href="/docs/your-plan">Use your Claude or ChatGPT plan</a>.</strong> No key: your coding assistant plays the customers.</li>
+<li><strong><a href="/docs/testers-and-customers">Testers and customers</a>.</strong> The two ways to test, and how to choose how many of each and who they are.</li>
 <li><strong><a href="/docs/github-actions">GitHub Actions</a>.</strong> Run the agents on a schedule against a throwaway copy of your app.</li>
 <li><strong><a href="/docs/reports">Reading the report</a>.</strong> What each finding means, how sure Debutly is, and what it leaves out.</li>
 </ul>
 <h2 id="what-you-need"><a class="anchor" href="#what-you-need">What you need</a></h2>
 <ul>
 <li>Node.js 20.12 or later.</li>
-<li>A model key. An <a href="https://openrouter.ai/keys">OpenRouter</a> key is the simplest: one key, and Debutly picks models that are cheap and good at this. An Anthropic key works too.</li>
+<li>Claude Code or Codex, or a model key. An <a href="https://openrouter.ai/keys">OpenRouter</a> key is the simplest: one key, and Debutly picks models that are cheap and good at this. An Anthropic key works too.</li>
 <li>A test copy of your app: on your machine, a staging site, or one built fresh in CI.</li>
 </ul>
 <aside class="callout"><p><strong>Never point Debutly at production.</strong> Agents create accounts, submit forms and pay with test cards. Use a local, staging or throwaway copy with test keys. <a href="/docs/test-environments">Test environments</a> explains how to set one up.</p>

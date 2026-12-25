@@ -13,6 +13,8 @@ export interface LlmUsage {
 export interface LlmRequest {
   system: string;
   messages: LlmMessage[];
+  /** A JPEG of the page the first message describes, for a model that can look at it. */
+  picture?: Buffer;
   maxTokens?: number;
   /** Called with this request's token counts, so each session can meter its own spend. */
   onUsage?: (usage: LlmUsage) => void;
@@ -32,5 +34,13 @@ export class OutOfCreditsError extends Error {
   constructor(detail: string) {
     super(`${OUT_OF_CREDITS}: ${detail.slice(0, 300)}`);
     this.name = "OutOfCreditsError";
+  }
+}
+
+/** The run was stopped while an agent waited for its reply: the agent ends as cancelled, not as an error. */
+export class RunCancelledError extends Error {
+  constructor() {
+    super("run cancelled");
+    this.name = "RunCancelledError";
   }
 }

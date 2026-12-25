@@ -1,7 +1,7 @@
-import type { Locator, Page } from "playwright";
-import type { Action, ActionResult, InteractiveElement, Observation } from "../types";
+import type { Dialog, Locator, Page } from "playwright";
+import { fillsOf, type Action, type ActionResult, type InteractiveElement, type Observation } from "../types";
 import { OPEN_LAYER_SCRIPT } from "./observe";
-import { sampleFiles, sampleFor, type SampleKind } from "./samples";
+import { sampleFiles, sampleFor, writeDocument, type SampleKind } from "./samples";
 
 const DESTRUCTIVE = /\b(delete|remove|destroy|deactivate|close account|cancel (my )?(subscription|account))\b/i;
 
@@ -62,7 +62,14 @@ export interface ExecuteOptions {
    * those are still chosen as a mouse would.
    */
   keyboard?: boolean;
+  /** Requests the page has sent since the action began: with none, a click that changed nothing is noted. */
+  requests?: () => number;
 }
+
+export const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+/** Between two presses in a hurry: faster than most pages disable the button. */
+const TWICE_MS = 80;
 
 // Roles reached with arrow keys inside their list, menu, tab list or group, not with Tab.
 const ARROW_KEY_ITEMS = new Set(["option", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "treeitem", "radio", "input:radio"]);
@@ -220,7 +227,10 @@ export function describeFailure(err: unknown): string {
   if (covered) return `${COVERED}: ${covered[1].slice(0, 160)}`;
   if (/element is not enabled|element is disabled/.test(message)) return "the element is disabled";
   if (/element is not visible/.test(message)) return "the element is not visible";
-  return message.split("\n")[0];
+  const waited = message.match(/^(?:(\w+)\.)?(\w+): Timeout (\d+)ms exceeded/);
+  if (waited) return `${waited[1] === "page" ? "the page didn't finish loading" : "it didn't respond"} within ${Math.round(Number(waited[3]) / 1000)} seconds`;
+  // "locator.fill: Error: …" names Playwright's method, which means nothing to a reader.
+  return message.split("\n")[0].replace(/^(?:locator|page|elementHandle|frame|keyboard|mouse)\.\w+: (?:Error: )?/, "");
 }
 
 // When Playwright gives up waiting on an element it says only "Timeout exceeded", and an agent
@@ -420,17 +430,143 @@ async function namesAKeyWouldActivate(page: Page, key: string, obs: Observation)
 // Attach a sample file, as a person picks one from their computer. A visible file field takes it
 // directly; an upload button, label or drop zone opens the file picker, which is answered.
 // Without this an agent asked for a photo (an Instagram post needs one) could only give up.
-async function upload(page: Page, target: Locator, isFileField: boolean, wanted?: SampleKind): Promise<void> {
+async function upload(page: Page, target: Locator, isFileField: boolean, wanted?: SampleKind, text?: string): Promise<void> {
   const files = await sampleFiles();
+  const fileFor = async (accept: string | null) => {
+    const kind = wanted ?? (text?.trim() && !accept ? "document" : sampleFor(accept));
+    return kind === "document" && text?.trim() ? writeDocument(text, page.context().browser()) : files[kind];
+  };
   if (isFileField) {
-    await target.setInputFiles(files[wanted ?? sampleFor(await target.getAttribute("accept"))], { timeout: 5_000 });
+    await target.setInputFiles(await fileFor(await target.getAttribute("accept")), { timeout: 5_000 });
     return;
   }
   const chooser = page.waitForEvent("filechooser", { timeout: 5_000 }).catch(() => null);
   await target.click({ timeout: 5_000 });
   const picker = await chooser;
   if (!picker) throw new Error("clicking it opened no file picker");
-  await picker.setFiles(files[wanted ?? sampleFor(await picker.element().getAttribute("accept"))]);
+  await picker.setFiles(await fileFor(await picker.element().getAttribute("accept")));
+}
+
+/** Long enough for a menu to open or a message to show, after which a button is taken to have done nothing. */
+const NOTHING_MS = 700;
+/** The browser tells of a scroll a frame or two after it. */
+const SCROLLED_MS = 50;
+
+// Whether anything at all about the page changed: its elements (those in open shadow roots too), the
+// words in sight (a menu can open by style alone), what fields hold and what has focus; or it did
+// something its elements don't show: it scrolled a box, played, printed, copied, opened a picker or
+// a popover. Not how it looks: two pictures of an unchanged page can differ in a pixel nobody sees.
+const ROOTS = `(function roots(r) { return [r, ...[...r.querySelectorAll('*')].flatMap((e) => (e.shadowRoot ? roots(e.shadowRoot) : []))]; })(document)`;
+const PAGE_STATE = `[document.body ? document.body.innerText : '', ...${ROOTS}.flatMap((r) => [...r.querySelectorAll('input, textarea, select')].map((e) => e.value + e.checked))].join('|')`;
+const FOCUS = `(document.activeElement === document.body || !document.activeElement ? '' : document.activeElement.tagName + (document.activeElement.id || ''))`;
+const TELLING_EVENTS = "scroll play pause seeking ratechange volumechange toggle fullscreenchange copy";
+/** By the interface that has them. Those that ask the person's leave count too: the test browser refuses without a word. */
+const TELLING_CALLS = {
+  Window: "scroll scrollTo scrollBy print open showOpenFilePicker showSaveFilePicker",
+  HTMLInputElement: "showPicker",
+  HTMLSelectElement: "showPicker",
+  HTMLMediaElement: "play",
+  AudioScheduledSourceNode: "start",
+  SpeechSynthesis: "speak",
+  Element: "scroll scrollTo scrollBy scrollIntoView animate requestFullscreen",
+  Document: "execCommand",
+  Clipboard: "write writeText",
+  Navigator: "share",
+  Notification: "requestPermission",
+  Geolocation: "getCurrentPosition watchPosition",
+  MediaDevices: "getUserMedia getDisplayMedia",
+  CredentialsContainer: "get create",
+  HTMLVideoElement: "requestPictureInPicture",
+  PaymentRequest: "show",
+  WebSocket: "send",
+};
+const WATCH_CHANGES = `(() => {
+  if (window.__debutlyWatch) window.__debutlyWatch.stop();
+  const w = { changes: 0, state: ${PAGE_STATE}, focus: ${FOCUS} };
+  const note = () => { w.changes++; };
+  const seen = new MutationObserver(note);
+  const undo = [() => seen.disconnect()];
+  for (const root of ${ROOTS}) {
+    seen.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+    for (const type of '${TELLING_EVENTS}'.split(' ')) {
+      root.addEventListener(type, note, true);
+      undo.push(() => root.removeEventListener(type, note, true));
+    }
+  }
+  for (const [name, calls] of Object.entries(${JSON.stringify(TELLING_CALLS)})) {
+    const kind = name === 'Window' ? window : window[name];
+    for (const call of calls.split(' ')) {
+      const owner = kind && (call in kind ? kind : kind.prototype);
+      const own = owner && owner[call];
+      if (typeof own !== 'function') continue;
+      owner[call] = function (...args) { note(); return own.apply(this, args); };
+      undo.push(() => { owner[call] = own; });
+    }
+  }
+  w.stop = () => undo.forEach((f) => f());
+  window.__debutlyWatch = w;
+})()`;
+const nothingChanged = (id: number) => `(() => {
+  const w = window.__debutlyWatch;
+  if (!w) return false;
+  w.stop();
+  delete window.__debutlyWatch;
+  const pressed = document.querySelector('[data-debutly-id="${id}"]');
+  // Pressing the tab or filter that is already on rightly does nothing.
+  if (pressed && pressed.matches('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]')) return false;
+  // What a canvas or a frame shows can't be read from here. A small frame pinned to the screen, away
+  // from the button, is a chat launcher or a captcha's badge.
+  const badge = (e) => {
+    let box = e.tagName === 'IFRAME' && e.clientHeight <= 100 ? e : null;
+    while (box && getComputedStyle(box).position !== 'fixed') box = box.parentElement;
+    return box && !box.contains(pressed);
+  };
+  if (${ROOTS}.some((r) => [...r.querySelectorAll('canvas, iframe')].some((e) => e.clientWidth > 1 && e.clientHeight > 1 && e.checkVisibility({ visibilityProperty: true }) && !badge(e)))) return false;
+  // The pressed button takes focus itself, which is no answer.
+  const el = document.activeElement;
+  const moved = el && el !== document.body && el.tagName !== 'BUTTON' && el.getAttribute('role') !== 'button' && w.focus !== ${FOCUS};
+  return w.changes === 0 && !moved && ${PAGE_STATE} === w.state;
+})()`;
+
+/**
+ * What a press can set off outside the page's own content, where nothingChanged doesn't look: a
+ * file picker, a dialog, a download, another tab. A new tab is known by its first request too: the
+ * tab itself comes only once its page starts arriving.
+ */
+function watchOutside(page: Page): { seen: () => boolean; stop: () => void } {
+  let seen = false;
+  const note = () => void (seen = true);
+  // A dialog someone listens for stays open until it is answered: OK, as SignalCollector answers it.
+  const onDialog = (dialog: Dialog) => {
+    seen = true;
+    dialog.accept().catch(() => {}); // SignalCollector was first
+  };
+  const context = page.context();
+  page.on("filechooser", note).on("download", note).on("dialog", onDialog);
+  context.on("page", note).on("request", note);
+  return {
+    seen: () => seen,
+    stop: () => {
+      page.off("filechooser", note).off("download", note).off("dialog", onDialog);
+      context.off("page", note).off("request", note);
+    },
+  };
+}
+
+/** Fills a form in field by field, and stops at the first that won't take it. */
+async function fillAll(page: Page, action: Extract<Action, { type: "fill" }>, obs: Observation, origin: string, allowUrl: (href: string) => boolean, opts: ExecuteOptions): Promise<ActionResult> {
+  const all: ActionResult = {};
+  const fills = fillsOf(action);
+  for (const [i, { id, text }] of fills.entries()) {
+    const { error, blocked, ...rest } = await execute(page, { type: "fill", id, text }, obs, origin, allowUrl, opts);
+    Object.assign(all, rest);
+    const failed = error ?? blocked;
+    if (failed === undefined) continue;
+    const name = obs.elements.find((e) => e.id === id)?.name;
+    const left = fills.length - i - 1;
+    return { ...all, [error === undefined ? "blocked" : "error"]: `${name ? `"${name}": ` : ""}${failed}${left ? ` (${left} more field${left === 1 ? "" : "s"} not filled in)` : ""}` };
+  }
+  return all;
 }
 
 export async function execute(
@@ -442,9 +578,11 @@ export async function execute(
   allowUrl: (href: string) => boolean = () => false,
   opts: ExecuteOptions = {},
 ): Promise<ActionResult> {
+  if (action.type === "fill" && action.more?.length) return fillAll(page, action, obs, origin, allowUrl, opts);
   const result: ActionResult = {};
   const allowed = onLocalTestApp(page, origin);
   await page.evaluate(LISTEN_INVALID).catch(() => {});
+  let outside: ReturnType<typeof watchOutside> | undefined;
   try {
     switch (action.type) {
       case "click":
@@ -462,8 +600,19 @@ export async function execute(
             if (await pressEnterThenSpace(page, action.id)) result.enterIgnored = true;
           } else if (!FOCUS_ONLY.test(el.role)) await page.keyboard.press("Enter");
         } else if (action.type === "click") {
+          const plain = opts.requests && !action.twice && BUTTON_ROLE.test(el.role) && !el.disabled;
+          const before = page.url();
+          if (plain) {
+            // Scrolling to the button is the click's doing, not the button's.
+            await locator.scrollIntoViewIfNeeded({ timeout: 1_000 }).catch(() => {});
+            await page.waitForTimeout(SCROLLED_MS);
+            await page.evaluate(WATCH_CHANGES).catch(() => {});
+          }
+          if (plain) outside = watchOutside(page);
           try {
-            await (el.role === "clickable" ? await textPartOf(page, action.id) : locator).click({ timeout: 5_000 });
+            // Not waiting here for a page it asks for: one slower than 5 s made the click itself
+            // "fail". The loop waits for the page, and times it.
+            await (el.role === "clickable" ? await textPartOf(page, action.id) : locator).click({ timeout: 5_000, noWaitAfter: true });
           } catch (err) {
             if (!describeFailure(err).startsWith(COVERED) || !(await clickVisiblePart(page, action.id))) {
               // Something open over the page took the click: the agent is told what to do, as a
@@ -472,6 +621,16 @@ export async function execute(
               if (open) throw new Unusable(`${open} is open over the page and takes the click: finish it, choose from it or close it (Escape, or its close button) first`);
               throw err;
             }
+          }
+          if (action.twice) {
+            await page.waitForTimeout(TWICE_MS);
+            // Where it was, if it is still there: a button that went away, or was disabled, did its job.
+            await locator.click({ timeout: 500, noWaitAfter: true }).catch(() => {});
+          }
+          if (outside) {
+            await page.waitForTimeout(NOTHING_MS);
+            const still = (await page.evaluate(nothingChanged(action.id)).catch(() => false)) as boolean;
+            if (still && !outside.seen() && !opts.requests!() && page.url() === before) result.noEffect = true;
           }
         } else if (el.tag === "select") await choose(locator, action.text, allowed);
         else if (customDropdown) await pick(page, locator, action.text, allowed);
@@ -485,7 +644,7 @@ export async function execute(
         const target = page.locator(`[data-debutly-id="${action.id}"]`);
         // A drop zone or label a keyboard can't reach can't open the file picker for a keyboard user.
         if (opts.keyboard && el.role !== "input:file") result.focusObscured = await focusByKeyboard(page, target, action.id);
-        await upload(page, target, el.role === "input:file", action.file);
+        await upload(page, target, el.role === "input:file", action.file, action.text);
         break;
       }
       case "goto": {
@@ -493,9 +652,19 @@ export async function execute(
         if (target.origin !== new URL(origin).origin && !allowUrl(target.href)) {
           return { blocked: `off-origin navigation refused: ${target.href}` };
         }
-        await page.goto(target.href);
+        await page.goto(target.href, { waitUntil: "domcontentloaded" });
         break;
       }
+      case "back":
+        // A page that came from the browser's memory answers null, as does having nowhere to go back to.
+        await page.goBack({ waitUntil: "domcontentloaded" });
+        break;
+      case "reload":
+        await page.reload({ waitUntil: "domcontentloaded" });
+        break;
+      case "screen":
+        await page.setViewportSize(action.size === "phone" ? PHONE : DESKTOP);
+        break;
       case "press":
         for (const name of await namesAKeyWouldActivate(page, action.key, obs)) refuseDestructive(name, allowed);
         await page.keyboard.press(action.key);
@@ -512,12 +681,17 @@ export async function execute(
     // Let async handlers (fetch after submit, deferred errors) surface their signals.
     await page.waitForTimeout(300);
     const invalid = ((await page.evaluate(READ_INVALID).catch(() => [])) as string[]) ?? [];
-    if (invalid.length) result.invalid = invalid;
+    if (invalid.length) {
+      result.invalid = invalid;
+      delete result.noEffect; // the browser's own bubble answered the press
+    }
     return result;
   } catch (err) {
     if (err instanceof Refused) return { blocked: err.message };
     if (err instanceof NotByKeyboard || err instanceof Unusable) return { error: err.message };
     const why = "id" in action ? await explainTimeout(page, action.id, err) : undefined;
     return { error: why ?? describeFailure(err), ...(result.focusObscured ? { focusObscured: result.focusObscured } : {}) };
+  } finally {
+    outside?.stop();
   }
 }

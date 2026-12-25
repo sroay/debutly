@@ -1,9 +1,15 @@
 import { describeProgress } from "../agent/progress";
-import { UNCOMPRESSED } from "../detect/findings";
-import type { Finding, Session } from "../types";
+import { coversOf } from "../agent/tester";
+import { EXPECTED, MAYBE_ENVIRONMENT, UNCOMPRESSED } from "../detect/findings";
+import { headline } from "../detect/headline";
+import type { Finding, Session, Tester } from "../types";
+import { plain } from "./text";
+import { customersOf, wasCutShort } from "./two-ways";
 
 /** At most this many items, so the section reads in a couple of minutes. */
 const MAX_ITEMS = 5;
+/** With testers there is more to look at first. */
+const MAX_ITEMS_TESTED = 10;
 const MAX_QUOTE = 200;
 const RANK: Record<Finding["severity"], number> = { blocker: 0, major: 1, minor: 2 };
 
@@ -15,7 +21,7 @@ const STOPPED: Partial<Record<Session["outcome"], string>> = {
   not_invited: "never got an invite",
 };
 
-/** What to do about a finding, in a line. */
+/** What to do about a finding, in a line; of a problem an agent noted, what it expected instead, if it said. */
 export function nextStep(f: Finding): string {
   switch (f.kind) {
     case "http_error": {
@@ -56,6 +62,29 @@ export function nextStep(f: Finding): string {
       return 'Make the hidden part unreachable while hidden: add inert to it (or tabindex="-1" to each control), or stop hiding it from screen readers.';
     case "zoom":
       return "Remove user-scalable=no and maximum-scale from the page's viewport meta tag.";
+    case "dead_control":
+      return "Connect it to what it should do, or show that it worked (a message, a changed label).";
+    case "live_link":
+      return "Make the address relative, or build it from the site's own address setting.";
+    case "broken_link":
+      return "Correct the link's address, or put the page back.";
+    case "broken_image":
+      return "Correct the image's address, or put the file back.";
+    case "pale_text":
+      return "Darken the text or lighten what is behind it: small text needs a contrast of at least 4.5 to 1.";
+    case "missing_alt":
+      return 'Give each image an alt that says what it shows, or alt="" when it is only decoration.';
+    case "setting":
+      return "Change the setting where the app or its hosting sets it, and check the live site too.";
+    case "open_page":
+      return "Check on the server who is asking, for the page and for the data behind it.";
+    case "reported": {
+      const expected = f.detail.split("\n\n").find((part) => part.startsWith(EXPECTED))?.slice(EXPECTED.length);
+      return [
+        expected ? `${/^expected\b/i.test(expected) ? "" : EXPECTED}${headline(expected).replace(/[^.!?…]$/, "$&.")}` : "",
+        f.detail.includes(MAYBE_ENVIRONMENT) ? "The test environment may be the cause: see below." : "",
+      ].filter(Boolean).join(" ");
+    }
     case "api_error":
       return "Find what the server rejected: its error message names it. Make the page show that it failed, and why.";
   }
@@ -69,7 +98,7 @@ const lastPath = (s: Session) => {
   }
 };
 
-const quote = (s: string) => `"${s.length > MAX_QUOTE ? `${s.slice(0, MAX_QUOTE)}…` : s}"`;
+const quote = (s: string) => `"${plain(s.length > MAX_QUOTE ? `${s.slice(0, MAX_QUOTE)}…` : s)}"`;
 
 /** A screenshot as the report's reader finds it: next to the report, not on the machine that ran it. */
 export function shotPath(path: string): string {
@@ -87,8 +116,8 @@ function stoppedItem(s: Session, needs: string, environment: boolean): string {
   // Out of steps, the note only says so; the agent's last thought says where it was.
   const said = s.outcome === "budget_exhausted" && s.steps.at(-1)?.reasoning ? `Its last thought: ${quote(s.steps.at(-1)!.reasoning)}` : `In the agent's words: ${quote(s.outcomeNote)}`;
   return [
-    `**${s.personaName}${who ? ` (${who})` : ""} ${STOPPED[s.outcome]}${where}.**`,
-    describeProgress(s),
+    `**${plain(`${s.personaName}${who ? ` (${who})` : ""}`)} ${STOPPED[s.outcome]}${where}.**`,
+    plain(describeProgress(s)),
     said,
     environment ? "Part of it may be the test environment: see the end of the report." : "",
     shot ? `Start with the last screenshot, ${shotPath(shot)}.` : "",
@@ -97,12 +126,25 @@ function stoppedItem(s: Session, needs: string, environment: boolean): string {
     .join(" ");
 }
 
+/** Nobody else looks at a stopped tester's area, so a short list of findings may only mean that. */
+function untestedLines(sessions: Session[]): string[] {
+  const cut = sessions.filter((s) => s.tester && wasCutShort(s));
+  if (!cut.length) return [];
+  return [...cut.map((s) => `**${plain(s.personaName)} stopped early**, so ${s.tester === "sweep" ? "some pages" : plain(coversOf(s.tester as Tester))} may be untested.`), ""];
+}
+
+const fixItem = (f: Finding) => {
+  const noted = f.kind === "reported" ? `, noted by ${f.hitBy.length === 1 ? "one agent" : `${f.hitBy.length} agents`}` : "";
+  return `**${plain(f.title)}** (${f.severity}${noted}). ${plain(nextStep(f))}`.trimEnd();
+};
+
 /**
  * The few things to look at first: agents the app seemingly stopped, in their own words, then the
  * blocker and major findings, those that stopped an agent first, each with what to do.
  */
 export function renderFixFirst(sessions: Session[], findings: Finding[], needLabel: (s: Session) => string): string[] {
-  const stopped = sessions.filter((s) => STOPPED[s.outcome]);
+  const customers = customersOf(sessions);
+  const stopped = customers.filter((s) => STOPPED[s.outcome]);
   const failed = new Set(stopped.map((s) => s.agentId));
   const caused = findings.filter((f) => f.sandboxCause);
   const serious = findings
@@ -111,19 +153,23 @@ export function renderFixFirst(sessions: Session[], findings: Finding[], needLab
     // Most severe first; within that, one an agent didn't get past.
     .sort((a, b) => RANK[a.f.severity] - RANK[b.f.severity] || Number(b.stoppedSome) - Number(a.stoppedSome) || a.order - b.order)
     .map(({ f }) => f);
-  const reached = sessions.filter((s) => s.outcome === "success").length;
-  const stops = stopped.slice(0, MAX_ITEMS).map((s) => stoppedItem(s, needLabel(s), caused.some((f) => f.hitBy.includes(s.agentId))));
-  const fixes = serious.slice(0, MAX_ITEMS - stops.length).map((f) => `**${f.title}** (${f.severity}). ${nextStep(f)}`);
+  const reached = customers.filter((s) => s.outcome === "success").length;
+  const max = customers.length === sessions.length ? MAX_ITEMS : MAX_ITEMS_TESTED;
+  const stops = stopped.slice(0, max).map((s) => stoppedItem(s, needLabel(s), caused.some((f) => f.hitBy.includes(s.agentId))));
+  const first = serious.slice(0, max - stops.length);
+  const fixes = first.map(fixItem);
+  const untested = untestedLines(sessions);
   const shown = [...stops, ...fixes];
   const rest = findings.filter((f) => !f.sandboxCause).length - fixes.length;
   return [
     `## Fix these first`,
     "",
-    `${reached} of ${sessions.length} agents reached the goal.`,
-    "",
+    ...(customers.length ? [`${reached} of ${customers.length} ${customers.length === sessions.length ? "agents" : "customers"} reached the goal.`, ""] : []),
+    ...untested,
     ...(shown.length
       ? shown.map((item, i) => `${i + 1}. ${item}`)
-      : ["Nothing stopped an agent, and nothing serious was found."]),
+      : [customers.length ? "Nothing stopped an agent, and nothing serious was found." : untested.length ? "Nothing serious was found in what was tested." : "Nothing serious was found."]),
+    ...(first.some((f) => f.kind === "reported") ? ["", "What an agent noted is its own word: follow its steps below once by hand, then look at the code behind that page."] : []),
     ...(rest > 0 ? ["", `${rest === 1 ? "One" : rest}${fixes.length ? " more" : ""} ${rest === 1 ? "finding is" : "findings are"} below.`] : []),
     "",
   ];

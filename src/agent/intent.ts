@@ -27,6 +27,17 @@ function said(reasoning: string, name: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escape(name.trim())}($|[^\\p{L}\\p{N}])`, "u").test(reasoning);
 }
 
+/**
+ * Whether the words name the control the action points at. Any capitals will do, and "Ends" is the
+ * "end time": an agent that wrote "Email is in. Now the password", and filled Password, was asked
+ * whether it meant Email.
+ */
+function saidChosen(reasoning: string, name: string): boolean {
+  const bare = mentionOf(name).replace(/[^\p{L}\p{N}]+$/u, ""); // "Password *"
+  if (bare.length < 3) return false;
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escape(bare.replace(/s$/, ""))}s?($|[^\\p{L}\\p{N}])`, "u").test(norm(reasoning));
+}
+
 const nameOf = (e: InteractiveElement, screenReader: boolean) => (screenReader && e.ax ? e.ax.name : e.name || e.ax?.name || "");
 
 /**
@@ -38,14 +49,20 @@ const nameOf = (e: InteractiveElement, screenReader: boolean) => (screenReader &
  */
 export function saidOtherControl(reasoning: string, action: Action, obs: Observation, screenReader = false): string[] | undefined {
   if (action.type !== "click" && action.type !== "fill") return undefined;
+  if (action.type === "fill" && action.more?.length) return undefined; // it speaks of the whole form
   const chosen = obs.elements.find((e) => e.id === action.id);
   if (!chosen) return undefined;
   const chosenName = nameOf(chosen, screenReader);
-  if (!chosenName.trim() || said(reasoning, chosenName)) return undefined;
+  if (!chosenName.trim() || saidChosen(reasoning, chosenName)) return undefined;
   // A field filled with text it names ("type Agency into Industry") is fine either way.
   if (action.type === "fill" && norm(reasoning).includes(norm(action.text))) return undefined;
   const meant = obs.elements
     .filter((e) => e.id !== chosen.id && nameOf(e, screenReader).trim().length >= 4 && said(reasoning, nameOf(e, screenReader)))
     .map((e) => nameOf(e, screenReader).trim());
+  // "Now the email" is "Work email" too, unless a control it named has that word: people don't say a
+  // whole label, but they do say what the field is for, its last word ("Email address": the email).
+  const words = (s: string) => norm(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const noun = words(chosenName.split(/[(*:]/)[0]).join(" ").replace(/ address$/, "").split(" ").at(-1)!;
+  if (action.type === "fill" && noun.length >= 4 && words(reasoning).includes(noun) && !words(meant.join(" ")).includes(noun)) return undefined;
   return meant.length ? [...new Set(meant)].slice(0, 3) : undefined;
 }

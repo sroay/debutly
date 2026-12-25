@@ -6,9 +6,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "url",
-    "goal",
-    "icp"
+    "url"
   ],
   "properties": {
     "$schema": {
@@ -19,9 +17,18 @@
       "format": "uri",
       "description": "Where the test copy of your app runs. Never production."
     },
+    "as": {
+      "enum": [
+        "customer",
+        "tester",
+        "both"
+      ],
+      "default": "customer",
+      "description": "Who uses the app. customer: people like yours, trying to reach the goal. tester: software testers and an automatic page check, looking for what is broken or badly set up. both: customers and testers. Customers need a goal and an icp, or a description of each one that says what they want. With customer, leave out testers; with tester, leave out customers."
+    },
     "goal": {
       "type": "string",
-      "description": "What the agents try to get done, in a sentence."
+      "description": "What the customers try to get done, in a sentence. For testers, what to test first."
     },
     "icp": {
       "type": "string",
@@ -44,10 +51,60 @@
       "default": "quick",
       "description": "Run size. quick: 3 customers, owners only. standard: 10 with 2 teammates each. deep: 30 with 3 each."
     },
+    "customers": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      ],
+      "examples": [
+        5,
+        [
+          "looking for a first job in finance",
+          "a nurse who wants to move to another hospital"
+        ]
+      ],
+      "description": "How many customers, or a list that says who each one is. Overrides the tier. With testers beside them, 5 unless set."
+    },
+    "testers": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string"
+          }
+        }
+      ],
+      "default": 2,
+      "examples": [
+        2,
+        [
+          "function",
+          "design",
+          "what someone who only reads Hindi runs into"
+        ]
+      ],
+      "description": "How many testers (2: one for whether everything works, one for design and ease of use), or a list of what each one looks at: pages, forms, accounts, data, design, function, or your own words."
+    },
     "agents": {
       "type": "integer",
       "minimum": 1,
-      "description": "How many customers (people or businesses). Overrides the tier."
+      "description": "The older name for customers, as a number. customers wins when both are set."
     },
     "employees": {
       "type": "integer",
@@ -63,8 +120,8 @@
     "maxSteps": {
       "type": "integer",
       "minimum": 1,
-      "default": 30,
-      "description": "Most actions one agent takes before it stops."
+      "default": 40,
+      "description": "Most actions one agent takes before it stops. Without it, 40 for a customer and 45 to 100 for a tester, by how much it covers."
     },
     "inclusion": {
       "oneOf": [
@@ -109,7 +166,7 @@
     "evaluators": {
       "type": "integer",
       "minimum": 1,
-      "description": "After the run, this many skeptical-buyer evaluators judge the pages the agents saw."
+      "description": "After the run, this many skeptical-buyer evaluators judge the pages the agents saw. Needs an icp, or customers that are described."
     },
     "agentTokenCap": {
       "type": "integer",

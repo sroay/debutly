@@ -5,15 +5,17 @@ description: Which models Debutly uses, what a run costs, and how spending is ke
 
 # Models and costs
 
-You bring your own model key and pay your provider directly. Debutly never sees your bill.
+You bring your own model key and pay your provider directly. Debutly never sees your bill. Or run it [on your Claude or ChatGPT plan](/docs/your-plan), with no key: then this page doesn't apply, and a run counts towards your plan's usage.
 
 ## What a run costs
 
 Every run prints an estimate before it starts:
 
 ```text
-Estimated cost: $0.03–$0.05 (3 agents × up to 30 steps on z-ai/glm-5.3-flash)
+Estimated cost: $0.03–$0.05 (3 agents × up to 40 steps on z-ai/glm-5.3-flash)
 ```
+
+Testers cost more than customers: they take more steps, read more of each page, and some are shown a picture of it every time. The estimate allows for that. With the default models, the two testers and five customers of `"as": "both"` are estimated at $0.15 to $0.24.
 
 With the default models, a quick run of three agents usually costs a few cents. A business crew run on a real SaaS app (2 owners, 4 teammates) cost about $0.05. The report says what each run actually cost, and `npx debutly costs` shows your OpenRouter key's spend by day, week and month.
 
@@ -28,7 +30,7 @@ With the default models, a quick run of three agents usually costs a few cents. 
 
 With an OpenRouter key, Debutly uses:
 
-- **`z-ai/glm-5.3-flash`** for the agents, with low reasoning effort. It found as many seeded bugs as Gemini 3.8 Flash for about a quarter of the cost, taking about 40% more steps, which is why `maxSteps` defaults to 30.
+- **`z-ai/glm-5.3-flash`** for the agents, with low reasoning effort. It found as many seeded bugs as Gemini 3.8 Flash for about a quarter of the cost, taking about 40% more steps, which the default `maxSteps` allows for.
 - **`deepseek/deepseek-v4-flash`** to cast the customers and judge pages.
 
 Change them with `DEBUTLY_NAV_MODEL` and `DEBUTLY_JUDGE_MODEL`. Any model on OpenRouter works, and so does any OpenAI-compatible provider (`DEBUTLY_PROVIDER=openai-compatible` and `DEBUTLY_BASE_URL`) or Anthropic (`DEBUTLY_PROVIDER=anthropic`).

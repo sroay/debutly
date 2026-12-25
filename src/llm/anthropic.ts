@@ -25,7 +25,11 @@ export class AnthropicLlm implements LlmClient {
         model: this.model,
         max_tokens: req.maxTokens ?? 16000,
         system: req.system,
-        messages: req.messages,
+        messages: req.messages.map((m, i) =>
+          i === 0 && req.picture
+            ? { role: m.role, content: [{ type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data: req.picture.toString("base64") } }, { type: "text" as const, text: m.content }] }
+            : m,
+        ),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

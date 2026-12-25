@@ -5,6 +5,8 @@ description: Your first Debutly run in about five minutes. Set up with npx debut
 
 # Quick start
 
+> **Have Claude Code or Codex?** You can skip the key and [use your plan](/docs/your-plan). This page is for running with a model key.
+
 Your first run takes about five minutes. You need Node.js 20.12 or later and a test copy of your app.
 
 The first `npx debutly` takes a minute or two while npm downloads it.

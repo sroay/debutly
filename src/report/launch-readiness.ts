@@ -1,5 +1,6 @@
 import type { PerceptionResult } from "../perception/run-perception";
 import type { Finding } from "../types";
+import { plain } from "./text";
 
 export interface LaunchReadinessInput {
   target: string;
@@ -81,7 +82,7 @@ export function renderLaunchReadiness(i: LaunchReadinessInput): string {
     "",
     `## Ranked blockers`,
     "",
-    ...(blockers.length ? blockers.map((f) => `- [${f.severity.toUpperCase()}] ${f.title} (${f.hitBy.length} of ${f.visitors} agents)`) : ["_No functional blockers from the depth run._"]),
+    ...(blockers.length ? blockers.map((f) => `- [${f.severity.toUpperCase()}] ${plain(f.title)} (${f.hitBy.length} of ${f.visitors} agents)`) : ["_No functional blockers from the depth run._"]),
     "",
     ...(r.mode === "experiment" ? renderExperiment(r) : renderSingle(r)),
     `## Strongest objections`,

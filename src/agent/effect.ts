@@ -39,6 +39,11 @@ function stateChanges(before: InteractiveElement[], after: InteractiveElement[],
   return out;
 }
 
+/** Controls that came onto the screen, or left it, as a menu's links do when it opens or closes. */
+function moved(before: InteractiveElement[], after: InteractiveElement[], controlOf: Label, away: boolean): string[] {
+  return after.filter((a) => !!a.offscreen === away && before.some((b) => !!b.offscreen !== away && controlOf(b) === controlOf(a))).map(controlOf);
+}
+
 const listed = (items: string[]) => items.slice(0, MAX_LISTED).join(", ") + (items.length > MAX_LISTED ? `, and ${items.length - MAX_LISTED} more` : "");
 
 /**
@@ -53,7 +58,11 @@ function whatChanged(before: Observation, after: Observation, controlOf: Label):
   const names = new Set(after.elements.map((e) => e.name));
   const had = new Set(before.text.split("\n").map((l) => l.trim()));
   const newText = [...new Set(after.text.split("\n").map((l) => l.trim()))].filter((l) => l && !had.has(l) && !names.has(l)).map((l) => `"${l.slice(0, MAX_LINE)}"`);
+  const came = moved(before.elements, after.elements, controlOf, false);
+  const left = moved(before.elements, after.elements, controlOf, true);
   const parts = [
+    came.length ? `now on the screen ${listed(came)}` : "",
+    left.length ? `no longer on the screen ${listed(left)}` : "",
     appeared.length ? `new ${listed(appeared.map(controlOf))}` : "",
     gone.length ? `gone ${listed(gone.map(controlOf))}` : "",
     ...stateChanges(before.elements, after.elements, controlOf).slice(0, MAX_LISTED),
@@ -84,7 +93,11 @@ export function describeEffect(action: Action, before: Observation, after: Obser
   else if (after.text !== before.text) parts.push("the page changed");
   else if (action.type !== "fill" && !result.invalid?.length && !result.newTab && !signals.some((s) => s.kind === "download")) parts.push("nothing visibly changed");
 
-  for (const s of signals) if (s.kind === "download") parts.push(`a file downloaded: ${s.filename}`);
+  const slow = signals.find((s) => s.kind === "slow_load" && s.followed);
+  if (slow?.kind === "slow_load") parts.push(slow.finished ? `it took ${Math.round(slow.ms / 1000)} seconds` : `still nothing after ${Math.round(slow.ms / 1000)} seconds`);
+  if (signals.some((s) => s.kind === "live_link")) parts.push("that link leaves the test copy for the live site, so you were brought back");
+
+  for (const s of signals) if (s.kind === "download") parts.push(`a file downloaded: ${s.filename}${s.text ? ` (${s.lines} line${s.lines === 1 ? "" : "s"}), which begins:\n${s.text}\n` : ""}`);
 
   for (const s of signals) if (s.kind === "dialog") parts.push(`a ${s.dialogType} dialog said "${s.message}" (answered OK)`);
   if (signals.some((s) => s.kind === "page_error")) parts.push("a JavaScript error occurred");

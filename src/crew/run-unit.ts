@@ -26,7 +26,7 @@ export function ownerGoal(goal: string, team: { name: string; role?: string; ema
 export const employeeGoal = (role: string, owner: string, company: string) =>
   `${owner} has invited you to use this product at ${company}. Check your email for the invite, accept it and set up your account. Then check that you are in ${company}'s shared workspace: you should see what ${owner} set up there, such as the company details or the items they added. If you only see an empty workspace of your own, joining did not work: report that as a failure, not success. If you are in, do one task a ${role} would typically do here. Finish when you have done that or when you would give up.`;
 
-const tag = (s: Session, unitId: string, p: Persona): Session => ({ ...s, unitId, role: p.role, inclusion: p.inclusion, language: p.language });
+const tag = (s: Session, unitId: string, p: Persona): Session => ({ ...s, unitId, role: p.role, inclusion: p.inclusion, language: p.language, ...(p.profile ? { profile: p.profile } : {}), ...(p.device ? { device: p.device } : {}), ...(p.tester ? { tester: p.tester } : {}) });
 const notInvited = (unitId: string, p: Persona, why: string): Session =>
   tag({ agentId: p.id, personaName: p.name, goal: "", steps: [], outcome: "not_invited", outcomeNote: why }, unitId, p);
 
@@ -36,13 +36,13 @@ const notInvited = (unitId: string, p: Persona, why: string): Session =>
  * actually reached their inbox, sharing the company brief and what the owner reported.
  */
 export async function runUnit(unit: CustomerUnit, goal: string, deps: UnitDeps): Promise<Session[]> {
-  if (unit.kind === "individual") return [tag(await deps.runAgent(unit.person, goal, undefined), unit.id, unit.person)];
+  if (unit.kind === "individual") return [tag(await deps.runAgent(unit.person, goal || unit.person.goal, undefined), unit.id, unit.person)];
 
   const { business, owner, employees } = unit;
   const brief = companyBrief(business);
   const team = employees.map((e) => ({ name: e.name, role: e.role, email: deps.emailOf(e) }));
   const ownerSession = tag(
-    await deps.runAgent(owner, ownerGoal(goal, team), `${brief}\nYou run ${business.name} and decide which plan and how many seats to buy.`),
+    await deps.runAgent(owner, ownerGoal(goal || owner.goal, team), `${brief}\nYou run ${business.name} and decide which plan and how many seats to buy.`),
     unit.id,
     owner,
   );

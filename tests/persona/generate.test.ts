@@ -16,7 +16,15 @@ it("parses personas, assigns ids and caps the count", async () => {
 
 it("rejects malformed personas", async () => {
   const llm = new ScriptedLlm(() => JSON.stringify([{ name: "Ava" }]));
-  await expect(generatePersonas(llm, "icp", 1)).rejects.toThrow();
+  await expect(generatePersonas(llm, "icp", 1)).rejects.toThrow("not usable after 3 tries");
+  expect(llm.calls).toHaveLength(3);
+});
+
+it("says what was wrong with an incomplete reply and asks again", async () => {
+  const replies = [JSON.stringify([{ name: "Ava" }]), JSON.stringify([p("Ava")])];
+  const llm = new ScriptedLlm(() => replies.shift()!);
+  expect((await generatePersonas(llm, "icp", 1)).map((x) => x.name)).toEqual(["Ava"]);
+  expect(llm.calls[1].messages.at(-1)!.content).toContain("0.background");
 });
 
 const person = (name: string, extra = {}) => ({ name, background: "b", goal: "g", patience: "medium", techSavvy: "high", ...extra });

@@ -11,7 +11,7 @@ it("turns debutly.json into the run's flags", () => {
 });
 
 it("names the settings when one is misspelt, and keeps secrets out of the file", () => {
-  expect(() => configArgs({ maxcost: 1 } as never)).toThrow(/"maxcost" is not a setting\. Settings: url, goal/);
+  expect(() => configArgs({ maxcost: 1 } as never)).toThrow(/"maxcost" is not a setting\. Settings: as, url, goal/);
   // The store's address carries a password: it belongs in DEBUTLY_STORE_URL.
   expect(() => configArgs({ store: "postgres://u:p@h/db" } as never)).toThrow(/"store" is not a setting/);
 });

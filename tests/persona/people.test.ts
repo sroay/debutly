@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { peopleCount, readPeople } from "../../src/persona/people";
+import { peopleOf, peopleFile, readPeople } from "../../src/persona/people";
 import type { CustomerUnit } from "../../src/types";
 import { persona } from "../helpers/scripted-agents";
 
@@ -18,9 +18,12 @@ it("reads back an earlier run's people, to run the same agents again", async () 
       employees: [persona("u1-e1", "Omar"), persona("u1-e2", "Emma")],
     },
   ] as CustomerUnit[];
-  await writeFile(join(dir, "people.json"), JSON.stringify(units));
-  expect(await readPeople(join(dir, "people.json"))).toEqual(units);
-  expect(peopleCount(units)).toBe(4);
+  await writeFile(join(dir, "people.json"), peopleFile(units, "Sign up"));
+  expect(await readPeople(join(dir, "people.json"))).toEqual({ units, goal: "Sign up" });
+  // One from before runs kept their goal there.
+  await writeFile(join(dir, "older.json"), JSON.stringify(units));
+  expect(await readPeople(join(dir, "older.json"))).toEqual({ units, goal: undefined });
+  expect(peopleOf(units).map((p) => p.name)).toEqual(["Ava", "Khalid", "Omar", "Emma"]);
 });
 
 it("says which file to use when given something else", async () => {

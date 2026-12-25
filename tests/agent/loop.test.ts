@@ -75,7 +75,7 @@ it("reads its inbox and follows an emailed link to another server", async () => 
     expect(llm.calls[0].system).toContain("zoe@agents.test");
     expect(llm.calls[0].system).toContain('{"type":"check_email"}');
     expect(asked).toEqual(["zoe@agents.test"]);
-    expect(llm.calls[1].messages[0].content).toContain(`checked email → 1 email: "Your magic link" links: [email link 1] ${link}`);
+    expect(llm.calls[1].messages[0].content).toContain(`checked email → 1 email: "Your magic link" which says: "Log in: (link)" links: [email link 1] ${link}`);
     expect(session.steps[1].blocked).toBeUndefined();
     expect(session.steps[1].guessedUrl).toBeUndefined();
     expect(session.steps[2].observation.url).toBe(link);
@@ -343,3 +343,59 @@ it("goes on without a step's screenshot when taking or keeping it fails", async 
   expect(session.outcome).toBe("success");
   expect(session.steps[0].screenshotPath).toBeUndefined();
 });
+
+/** A test copy of Lumen on the fixture's address, its live site, and a sign-in service that hands people on to it. */
+async function lumen(copy: Record<string, string>) {
+  const page = await browser.newPage();
+  const html = (title: string, body: string) => ({ contentType: "text/html", body: `<title>${title}</title>${body}` });
+  for (const [path, body] of Object.entries(copy)) await page.context().route(`${fx.url}${path}`, (r) => r.fulfill(html("Jobs | Lumen", body)));
+  await page.context().route("https://www.lumen.com/**", (r) => r.fulfill(html("Welcome", `<button>Pay now</button>`)));
+  await page.context().route("https://accounts.signin.example/**", (r) => r.fulfill(html("Choose an account", `<a href="https://www.lumen.com/welcome">Dana</a>`)));
+  return page;
+}
+
+it("brings an agent back from the live site when another site's page led it there", async () => {
+  const page = await lumen({ "/jobs": `<a href="https://accounts.signin.example/pick">Continue with Signin</a><p>Jobs</p>` });
+  const llm = scriptedAgents({ Oda: [{ click: "Continue with Signin" }, { click: "Dana" }, { done: [false, "stop"] }] });
+  const session = await runSession({ page, llm, persona: persona("p1", "Oda"), goal: "x", origin: `${fx.url}/jobs`, maxSteps: 4 });
+  expect(session.steps.map((s) => new URL(s.observation.url).hostname)).toEqual(["127.0.0.1", "accounts.signin.example", "127.0.0.1"]);
+  expect(session.steps[1].signals).toEqual([{ kind: "live_link", url: `${fx.url}/jobs`, href: "https://www.lumen.com/welcome" }]);
+  expect(llm.calls[2].messages[0].content).toContain("so you were brought back");
+}, 60_000);
+
+it("brings it back from a new tab, or a script, that goes on to the live site", async () => {
+  const page = await lumen({
+    "/jobs": `<a href="/out" target="_blank">See the plans</a> <button onclick="document.body.ariaBusy = 'true'; setTimeout(() => (location.href = 'https://www.lumen.com/late'), 2500)">Start</button>`,
+    "/out": `<script>location.replace("https://www.lumen.com/plans")</script>`,
+  });
+  const llm = scriptedAgents({ Per: [{ click: "See the plans" }, { click: "Start" }, { done: [false, "stop"] }] });
+  const session = await runSession({ page, llm, persona: persona("p2", "Per"), goal: "x", origin: `${fx.url}/jobs`, maxSteps: 4 });
+  expect(session.steps.map((s) => s.observation.url)).toEqual([`${fx.url}/jobs`, `${fx.url}/jobs`, `${fx.url}/jobs`]);
+  expect(session.steps.slice(0, 2).flatMap((s) => s.signals.filter((g) => g.kind === "live_link").map((g) => g.kind === "live_link" && g.href))).toEqual(["https://www.lumen.com/plans", "https://www.lumen.com/late"]);
+}, 60_000);
+
+it("stops rather than act on the live site when the copy keeps sending people there", async () => {
+  let visits = 0;
+  const page = await lumen({ "/jobs": "" });
+  await page.context().route(`${fx.url}/jobs`, (r) => r.fulfill({ contentType: "text/html", body: `<title>Jobs | Lumen</title>${visits++ ? `<script>setTimeout(() => (location.href = "https://www.lumen.com/"), 100)</script>` : `<button onclick="location.reload()">Refresh</button>`}` }));
+  const llm = scriptedAgents({ Quy: [{ click: "Refresh" }, { click: "Pay now" }] });
+  const session = await runSession({ page, llm, persona: persona("p3", "Quy"), goal: "x", origin: `${fx.url}/jobs`, maxSteps: 4 });
+  expect(session.steps).toHaveLength(1);
+  expect(session.outcomeNote).toContain("live site");
+  expect(session.steps[0].signals.some((s) => s.kind === "live_link")).toBe(true);
+}, 60_000);
+
+it("keeps the first page's own time, however quick, but not that of one that never arrived", async () => {
+  const look = (agent: string, origin: string, firstLoad = {}) => browser.newPage().then((page) => runSession({ page, llm: scriptedAgents({ [agent]: [{ done: [true, "ok"] }] }), persona: persona("p4", agent), goal: "x", origin, maxSteps: 2, firstLoad }));
+  const quick = await look("Rae", `${fx.url}/slow?ms=300`);
+  expect(quick.steps[0].load?.url).toBe(`${fx.url}/slow?ms=300`);
+  expect(quick.steps[0].load?.ms).toBeGreaterThanOrEqual(300);
+  expect((await look("Sol", `${fx.url}/slow?ms=3000`, { timeoutMs: 300 })).steps[0].load).toBeUndefined();
+
+  // A first step that leads to a page of its own keeps both.
+  const page = await browser.newPage();
+  const session = await runSession({ page, llm: scriptedAgents({ Tia: [{ click: "Pricing" }, { done: [true, "ok"] }] }), persona: persona("p5", "Tia"), goal: "x", origin: fx.url, maxSteps: 3 });
+  expect(session.steps[0].load?.url).toBe(`${fx.url}/pricing`);
+  expect(session.steps[0].firstLoad?.url).toBe(`${fx.url}/`);
+  expect(session.steps[1].firstLoad).toBeUndefined();
+}, 60_000);

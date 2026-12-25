@@ -17,7 +17,9 @@ The agents read pages as text, not pictures. For every step, the agents' model r
 
 The judge model receives your description of your customers, to cast the agents. When evaluators judge pages, it receives those pages' text. `npx debutly init` sends up to 4,000 characters of your app's home page to it, to suggest who your customers are.
 
-Screenshots never go to a model. They stay in the run's folder, your database or your S3 storage.
+When Claude Code or Codex plays the customers [on your plan](/docs/your-plan), the same text goes to that assistant instead, and through it to its maker under your plan's terms. Debutly itself then contacts no model provider. Your assistant may also open the report's screenshots when it goes through the findings.
+
+Otherwise, screenshots never go to a model. They stay in the run's folder, your database or your S3 storage.
 
 ## Keeping providers from storing it
 
@@ -32,11 +34,11 @@ With an OpenRouter key, Debutly asks OpenRouter to route every request only to p
 - Made-up names and details, written by the model for each persona.
 - Email addresses at `agents.test`, or the domain you set with `emailDomain`. `.test` addresses can't receive real mail; your mail catcher picks it up.
 - Passwords they make up, and the test card `4242 4242 4242 4242`.
-- A sample photo and a sample document when a page asks for a file.
+- A sample photo, or a document an agent wrote (a made-up CV, for example), when a page asks for a file.
 
 ## Keep real data out
 
-Whatever is on a page the agents visit goes to the model provider and into screenshots. So:
+Whatever is on a page the agents visit goes to the model provider and into screenshots. The emails your app sends them and the start of text files they download (a CSV export, for example) go to the model provider too, and the start of the file is kept with the run. So:
 
 - **Never point Debutly at production**, or at a copy holding real customers' data. Seed the test copy with made-up data.
 - **Give the test copy test keys only**, so nothing it does reaches a real payment, email or AI account.

@@ -22,7 +22,7 @@ Whatever is on the pages the agents visit is sent to your model provider and kep
 - They pay only with the test card `4242 4242 4242 4242`, which payment providers' test modes accept and live modes refuse.
 - On a hosted app, they never press a button or choose an option that deletes, removes, deactivates, closes an account or cancels a subscription. The attempt is recorded and refused. On a local test app (an address on localhost, 127.0.0.1, or a name ending in .localhost or .test), they may, so a delete flow can be tested.
 - They won't type in another site's address. They only leave your app by clicking a link on your pages or in their own emails.
-- They can attach files: a sample photo and a sample document, made up on the spot.
+- They can attach files: a sample photo, and a document they write themselves, such as their own CV.
 
 ## Email
 
@@ -33,10 +33,13 @@ Agents can only confirm an email or accept an invite if they can read their mail
 A good test copy has no real keys: it can't send real email, charge cards or call paid APIs. Your app may fail when it tries, and those failures aren't bugs your customers will see. Debutly files them under **Caused by the test environment** instead of in your findings when:
 
 - the app's server error says a key or setting is missing, such as "No Gemini API key configured" or "OPENAI_API_KEY is not set";
+- the sign-in server says it has no keys for Google, Microsoft or another provider ("Unsupported provider");
 - the app couldn't reach a website an agent made up for its company (agents invent their businesses, websites included);
 - your app's sandbox was blocking an outside call, or faking an AI answer, at the moment the failure happened.
 
-The first two need nothing from you. The last needs a **sandbox outbox**.
+The first three need nothing from you. The last needs a **sandbox outbox**.
+
+What an agent noted in its own words is never moved there. When it quotes the message of such a failure, on the same page and right after it, the finding adds that the test environment may be the cause.
 
 ### The sandbox outbox
 

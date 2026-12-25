@@ -10,7 +10,7 @@ Recorded runs can be browsed in the Debutly dashboard:
 - **Overview**: each app's latest run, a trend of recent runs and open bugs.
 - **Runs**: every run, its businesses and agents and how far they got. Findings are split into bugs in the app, doubtful ones, and ones the test environment caused.
 - **Replays**: each agent's run step by step, with the screenshot, what it did, why, and what happened next.
-- **Findings**: every finding across runs, marked new, recurring or gone in the latest run.
+- **Findings**: every finding across runs, marked new, recurring or gone in the latest run. What agents noted has no such mark: they word the same problem differently each time.
 - **Spend**: model cost per day and per app.
 
 ## Record your runs
