@@ -30,7 +30,7 @@ Start your app's test copy, then ask in its folder, for example:
 Test http://localhost:3000 with Debutly: two testers and five different customers.
 ```
 
-Say how many you want and who they are, or leave it to Claude: it works out your customers from your project (or `debutly.json`). [Testers and customers](/docs/testers-and-customers) has the choices. Each person gets their own agent. Customers use Haiku, the smallest model, and testers use Sonnet. They can do nothing but take that person's turns: they can't read your files or run commands, so nothing written on a page can make them. If Claude says the Debutly tools are missing, reconnect the server from `/mcp`. When they finish, Claude reads the report and checks the findings against your code.
+Say how many you want and who they are, or leave it to Claude: it works out your customers from your project (or `debutly.json`). [Testers and customers](/docs/testers-and-customers) has the choices. Each person gets their own agent. Customers use Haiku, the smallest model, and testers use Sonnet. They can do nothing but take that person's turns: they can't read your files or run commands, so nothing written on a page can make them. When you send testers from your project's folder, one more agent, the [code reader](/docs/testers-and-customers#security), reads your code; it can read files and nothing else. If Claude says the Debutly tools are missing, reconnect the server from `/mcp`. When they finish, Claude reads the report and checks the findings against your code.
 
 ## Codex
 

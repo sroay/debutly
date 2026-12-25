@@ -15,6 +15,7 @@ Website and docs: [debutly.dev](https://debutly.dev) ([quick start](https://debu
 ## What it does
 
 - **Two ways to test.** Customers show how the app feels to someone who wants something from it. Testers look for what is broken, wrong or badly set up, each in their own way: does it work, is it easy to use, or anything you name. Send `--as customer`, `tester` or `both`, with `--testers 2` and `--customers 5`, or describe each one. [Testers and customers](https://debutly.dev/docs/testers-and-customers) has examples.
+- **A code reader for security.** The Claude Code plugin can read your own project for holes no browser shows, such as routes that don't check who is asking, missing database rules and keys in the code. It finds common holes; it doesn't prove there are none.
 - **A page check without AI.** After the testers, every page they found is opened and measured: broken links and images, loading times, width on a phone, buttons hidden behind another bar there, cookies and headers, and private pages that open for a stranger.
 - **Customers in a real browser.** Agents (Playwright and Chromium) click, type, pick options in native and custom dropdowns, upload files (a sample photo, or a CV they write for themselves), follow links from emails, and wait for slow pages like a person would.
 - **Business crews.** With `--unit business`, an owner signs up, chooses a plan within a budget and invites teammates. Each teammate accepts by email and uses the product in their own login, so invites, roles and shared workspaces get tested too.
