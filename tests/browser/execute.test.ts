@@ -332,6 +332,17 @@ it("uploads a sample photo to a file field, and a sample CV through a button in 
   expect(chosen[1]).toMatch(/^cv: sample-cv\.pdf application\/pdf \d+$/);
 });
 
+it("uploads the CV the agent wrote, and in Arabic too, but still a photo where it asked for one (2026-12-25)", async () => {
+  await page.goto(`${fx.url}/upload`);
+  const obs = await observe(page);
+  const cv = idOf(obs.elements, "Upload your CV");
+  for (const text of ["Grace Hall\nStaff nurse, Bristol", "ليلى حداد\nممرضة"]) expect(await execute(page, { type: "upload", id: cv, text }, obs, fx.url)).toEqual({});
+  expect(await execute(page, { type: "upload", id: idOf(obs.elements, "Profile photo"), file: "photo", text: "me" }, obs, fx.url)).toEqual({});
+  const chosen = await page.locator("#chosen li").allTextContents();
+  expect(chosen.slice(0, 2)).toEqual([expect.stringMatching(/^cv: my-document\.pdf application\/pdf \d+$/), expect.stringMatching(/^cv: my-document\.pdf application\/pdf \d{4,}$/)]);
+  expect(chosen[2]).toMatch(/^photo: sample-photo\.png/);
+});
+
 it("says so when what the agent clicked to upload opens no file picker", async () => {
   await page.goto(`${fx.url}/upload`);
   const obs = await observe(page);

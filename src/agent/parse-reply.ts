@@ -4,7 +4,7 @@ import { PRESS_KEYS, type Action, type Problem } from "../types";
 const ActionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("click"), id: z.number().int(), twice: z.boolean().optional().catch(undefined) }),
   z.object({ type: z.literal("fill"), id: z.number().int(), text: z.string(), more: z.array(z.object({ id: z.number().int(), text: z.string() })).optional() }),
-  z.object({ type: z.literal("upload"), id: z.number().int(), file: z.enum(["photo", "document"]).optional() }),
+  z.object({ type: z.literal("upload"), id: z.number().int(), file: z.enum(["photo", "document"]).optional(), text: z.string().max(20_000).optional() }),
   z.object({ type: z.literal("goto"), path: z.string() }),
   z.object({ type: z.literal("check_email"), to: z.string().optional().catch(undefined) }),
   z.object({ type: z.literal("press"), key: z.enum(PRESS_KEYS) }),

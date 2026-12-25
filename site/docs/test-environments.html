@@ -114,7 +114,7 @@
 <li>They pay only with the test card <code>4242 4242 4242 4242</code>, which payment providers&#39; test modes accept and live modes refuse.</li>
 <li>On a hosted app, they never press a button or choose an option that deletes, removes, deactivates, closes an account or cancels a subscription. The attempt is recorded and refused. On a local test app (an address on localhost, 127.0.0.1, or a name ending in .localhost or .test), they may, so a delete flow can be tested.</li>
 <li>They won&#39;t type in another site&#39;s address. They only leave your app by clicking a link on your pages or in their own emails.</li>
-<li>They can attach files: a sample photo and a sample document, made up on the spot.</li>
+<li>They can attach files: a sample photo, and a document they write themselves, such as their own CV.</li>
 </ul>
 <h2 id="email"><a class="anchor" href="#email">Email</a></h2>
 <p>Agents can only confirm an email or accept an invite if they can read their mail. Give them a mail catcher: run <a href="https://mailpit.axllent.org">Mailpit</a>, point your app&#39;s email sending at it, and set <code>mailpit</code> in <code>debutly.json</code> to its address. Each agent gets its own address, like <code>maya.u1-o.k3x9@agents.test</code>, and reads only its own mail. <code>supabase start</code> runs Mailpit for you on <code>http://127.0.0.1:54324</code>.</p>

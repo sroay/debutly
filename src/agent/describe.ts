@@ -16,7 +16,9 @@ export function describeAction(action: Action, obs: Observation): string {
     case "fill":
       return fillsOf(action).map(filled).join("; ");
     case "upload":
-      return `uploaded the sample ${action.file ?? "file"} with ${target(action.id)}`;
+      return action.text && action.file !== "photo"
+        ? `uploaded a document they wrote ("${action.text.replace(/\s+/g, " ").trim().slice(0, 80)}…") with ${target(action.id)}`
+        : `uploaded the sample ${action.file ?? "file"} with ${target(action.id)}`;
     case "goto":
       return `went to ${action.path}`;
     case "check_email":

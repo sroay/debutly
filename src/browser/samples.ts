@@ -1,10 +1,12 @@
 // Files an agent can attach where an app asks for one: a photo (for a post, an avatar, a logo)
 // and a document (a CV, a brief). Made here rather than shipped, and made up: nothing real or
 // personal is ever uploaded. Written once per process to the system's temp folder.
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
+import type { Browser } from "playwright";
 
 export type SampleKind = "photo" | "document";
 
@@ -25,6 +27,45 @@ export function sampleFiles(): Promise<Record<SampleKind, string>> {
     return { photo, document };
   })();
   return written;
+}
+
+const LINE_CHARS = 88;
+const PAGE_LINES = 45;
+/** What the PDF's own font can show: WinAnsi, as good as Latin-1 once the typographic marks are plain. */
+const plainMarks = (s: string) => s.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2022\u25CF\u00B7]/g, "-").replace(/\u2026/g, "...").replace(/[\u00A0\t]/g, " ");
+
+function wrapped(line: string): string[] {
+  const out: string[] = [];
+  let rest = line.trimEnd();
+  while (rest.length > LINE_CHARS) {
+    const at = rest.lastIndexOf(" ", LINE_CHARS);
+    const cut = at > 0 ? at : LINE_CHARS;
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trimStart();
+  }
+  return [...out, rest];
+}
+
+/** A PDF of what an agent wrote, such as its own CV; the browser sets the type for scripts the plain font lacks (Arabic). */
+export async function writeDocument(text: string, browser?: Browser | null): Promise<string> {
+  const said = plainMarks(text.replace(/\r\n?/g, "\n").trim());
+  const dir = join(tmpdir(), "debutly-samples", createHash("sha256").update(said).digest("hex").slice(0, 12));
+  await mkdir(dir, { recursive: true });
+  const path = join(dir, "my-document.pdf");
+  const byBrowser = /[^\n\x20-\x7E\u00A1-\u00FF]/.test(said) && browser ? await printed(said, browser).catch(() => undefined) : undefined;
+  await writeFile(path, byBrowser ?? pdf(said.split("\n").flatMap(wrapped)));
+  return path;
+}
+
+async function printed(text: string, browser: Browser): Promise<Buffer> {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.setContent(`<pre dir="auto" style="white-space:pre-wrap;font:12pt sans-serif">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>`);
+    return await page.pdf({ format: "A4", margin: { top: "2cm", bottom: "2cm", left: "2cm", right: "2cm" } });
+  } finally {
+    await context.close();
+  }
 }
 
 /** Which sample an upload field wants, from its `accept` attribute; a photo when it doesn't say. */
@@ -94,24 +135,30 @@ function crc32(bytes: Buffer): number {
   return ~c >>> 0;
 }
 
-// A one-page PDF with real text, so apps that read a CV's text find some.
+// A PDF with real text, so apps that read a CV's text find some.
 function pdf(lines: string[]): Buffer {
   const escape = (s: string) => s.replace(/[\\()]/g, (m) => `\\${m}`);
-  const text = ["BT", "/F1 12 Tf", "16 TL", "56 780 Td", ...lines.map((l) => `(${escape(l)}) '`), "ET"].join("\n");
+  const pages = Array.from({ length: Math.max(1, Math.ceil(lines.length / PAGE_LINES)) }, (_, i) => lines.slice(i * PAGE_LINES, (i + 1) * PAGE_LINES));
+  // Objects 1 to 3 are the catalog, the list of pages and the font; then each page and its text.
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${Buffer.byteLength(text)} >>\nstream\n${text}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ...pages.flatMap((shown, i) => {
+      const text = ["BT", "/F1 11 Tf", "16 TL", "56 780 Td", ...shown.map((l) => `(${escape(l)}) '`), "ET"].join("\n");
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+        `<< /Length ${Buffer.byteLength(text, "latin1")} >>\nstream\n${text}\nendstream`,
+      ];
+    }),
   ];
   let out = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((body, i) => {
-    offsets.push(Buffer.byteLength(out));
+    offsets.push(Buffer.byteLength(out, "latin1"));
     out += `${i + 1} 0 obj\n${body}\nendobj\n`;
   });
-  const xref = Buffer.byteLength(out);
+  const xref = Buffer.byteLength(out, "latin1");
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
   out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;

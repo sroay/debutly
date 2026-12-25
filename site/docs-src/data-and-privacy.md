@@ -34,7 +34,7 @@ With an OpenRouter key, Debutly asks OpenRouter to route every request only to p
 - Made-up names and details, written by the model for each persona.
 - Email addresses at `agents.test`, or the domain you set with `emailDomain`. `.test` addresses can't receive real mail; your mail catcher picks it up.
 - Passwords they make up, and the test card `4242 4242 4242 4242`.
-- A sample photo and a sample document when a page asks for a file.
+- A sample photo, or a document an agent wrote (a made-up CV, for example), when a page asks for a file.
 
 ## Keep real data out
 

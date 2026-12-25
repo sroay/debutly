@@ -71,7 +71,9 @@ export type Action =
   // more: the rest of the form, filled in on the same turn. A tester's steps went on typing (2026-12-25).
   | { type: "fill"; id: number; text: string; more?: Fill[] }
   // file: which sample to attach (a photo, or a document such as a CV); by default what the field accepts.
-  | { type: "upload"; id: number; file?: "photo" | "document" }
+  // text: what the document says, written by the agent (its own CV). Without it five job seekers, a nurse
+  // and an accountant among them, all sent in the same marketing CV (2026-12-25).
+  | { type: "upload"; id: number; file?: "photo" | "document"; text?: string }
   | { type: "goto"; path: string }
   // to: another address of the agent's own (name+2@…), for a second account.
   | { type: "check_email"; to?: string }

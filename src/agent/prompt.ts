@@ -49,7 +49,7 @@ function howToReply(inbox: boolean, tester: boolean): string {
 Action is one of:
 {"type":"click","id":number}  (a "clickable" is text the page lets you click, such as a title that turns into a field to edit)
 {"type":"fill","id":number,"text":string}  (on a select or dropdown, text is the option to choose)
-{"type":"upload","id":number,"file":"photo"|"document"}  (attach a file through an upload button or file field: you have a sample photo and a sample CV/document)
+{"type":"upload","id":number,"file":"photo"|"document","text":string}  (attach a file through an upload button or file field: a sample photo, or a document that says what you write in "text", in full and line by line. A CV has your name, email, jobs with dates and what you did, education and skills)
 ${tester ? TESTER_ACTIONS : ""}{"type":"goto","path":string}
 {"type":"back"}  (the browser's back button)
 {"type":"reload"}

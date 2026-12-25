@@ -1,7 +1,7 @@
 import type { Dialog, Locator, Page } from "playwright";
 import { fillsOf, type Action, type ActionResult, type InteractiveElement, type Observation } from "../types";
 import { OPEN_LAYER_SCRIPT } from "./observe";
-import { sampleFiles, sampleFor, type SampleKind } from "./samples";
+import { sampleFiles, sampleFor, writeDocument, type SampleKind } from "./samples";
 
 const DESTRUCTIVE = /\b(delete|remove|destroy|deactivate|close account|cancel (my )?(subscription|account))\b/i;
 
@@ -430,17 +430,21 @@ async function namesAKeyWouldActivate(page: Page, key: string, obs: Observation)
 // Attach a sample file, as a person picks one from their computer. A visible file field takes it
 // directly; an upload button, label or drop zone opens the file picker, which is answered.
 // Without this an agent asked for a photo (an Instagram post needs one) could only give up.
-async function upload(page: Page, target: Locator, isFileField: boolean, wanted?: SampleKind): Promise<void> {
+async function upload(page: Page, target: Locator, isFileField: boolean, wanted?: SampleKind, text?: string): Promise<void> {
   const files = await sampleFiles();
+  const fileFor = async (accept: string | null) => {
+    const kind = wanted ?? (text?.trim() && !accept ? "document" : sampleFor(accept));
+    return kind === "document" && text?.trim() ? writeDocument(text, page.context().browser()) : files[kind];
+  };
   if (isFileField) {
-    await target.setInputFiles(files[wanted ?? sampleFor(await target.getAttribute("accept"))], { timeout: 5_000 });
+    await target.setInputFiles(await fileFor(await target.getAttribute("accept")), { timeout: 5_000 });
     return;
   }
   const chooser = page.waitForEvent("filechooser", { timeout: 5_000 }).catch(() => null);
   await target.click({ timeout: 5_000 });
   const picker = await chooser;
   if (!picker) throw new Error("clicking it opened no file picker");
-  await picker.setFiles(files[wanted ?? sampleFor(await picker.element().getAttribute("accept"))]);
+  await picker.setFiles(await fileFor(await picker.element().getAttribute("accept")));
 }
 
 /** Long enough for a menu to open or a message to show, after which a button is taken to have done nothing. */
@@ -640,7 +644,7 @@ export async function execute(
         const target = page.locator(`[data-debutly-id="${action.id}"]`);
         // A drop zone or label a keyboard can't reach can't open the file picker for a keyboard user.
         if (opts.keyboard && el.role !== "input:file") result.focusObscured = await focusByKeyboard(page, target, action.id);
-        await upload(page, target, el.role === "input:file", action.file);
+        await upload(page, target, el.role === "input:file", action.file, action.text);
         break;
       }
       case "goto": {
