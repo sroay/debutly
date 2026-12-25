@@ -59,6 +59,20 @@ After the testers, Debutly opens every page they found, without any AI, signed o
 
 Signed in, it uses one agent's session and opens only pages of that agent's account, so another account's pages don't come up as errors. A page counts as open to strangers only when it shows someone who isn't signed in something an agent typed in, or a button or link to sign out. A private page that shows neither is not reported, so check who may see what yourself, or send a tester for `accounts`.
 
+## Security
+
+The [Claude Code plugin](/docs/your-plan) has a code reader. It reads your project for holes that no browser shows: routes that don't check who is asking, missing database rules, keys in the code, queries built from what someone typed, reset links that never end. It changes nothing, and it needs no running app. It starts along with your testers, or on its own when you ask in your project's folder:
+
+```text
+Is my app safe? Use Debutly to read the code.
+```
+
+Each hole comes with the file and line, what someone could do with it, and the change that closes it. Claude then looks each one up before telling you.
+
+We tried it on two practice apps with 30 faults hidden in them, 16 in one and 14 in the other. It found all 30 and raised no false alarm. Both are small apps that an AI wrote for the purpose, so expect less from a large, real one.
+
+**No findings doesn't mean secure.** The reader sees code, not your live settings, and it can miss things. Nothing here replaces a test by a security professional, least of all when your app keeps health, money or identity details.
+
 ## Which to use
 
 - **After a change:** testers for the area you changed, for example `"testers": ["forms"]`.
