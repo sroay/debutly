@@ -109,3 +109,12 @@ it("shows what pages and agents wrote as text, not as markup", () => {
   expect(md).toContain("| Ava | — | — | gave_up | Broken \\| page with \\<script> |");
   expect(md).not.toMatch(/(?<!\\)<(!--|script|b>)/);
 });
+
+it("doesn't count a page that turned its visitor away as opened (2026-12-25)", () => {
+  const home = [link(1, "Reports", "/reports")];
+  const refusal: Signal = { kind: "http_error", status: 403, requestUrl: `${B}/reports`, url: `${B}/reports` };
+  const viewer = tester([step(0, "/", { signals: [refusal] }, home), step(1, "/reports")]);
+  expect(section(report([viewer]), "What was tested")).toContain("Linked, but opened by nobody: /reports.");
+  const owner = tester([step(0, "/", {}, home), step(1, "/reports")], { agentId: "t2" });
+  expect(section(report([viewer, owner]), "What was tested")).not.toContain("opened by nobody");
+});

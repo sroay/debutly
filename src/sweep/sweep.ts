@@ -20,6 +20,8 @@ const PER_KIND = 2;
 /** After this many pages in one folder (/jobs/java-developer-berlin, /jobs/cook-in-hamburg), other pages go first. */
 const PER_FOLDER = 5;
 const MAX_PRIVATE = 15;
+/** A page this slow is opened once more, to tell a slow page from one slow moment. */
+const TWICE_FROM_MS = 3_000;
 const LOAD_MS = 30_000;
 const SCREENSHOT_MS = 15_000;
 /** Refused, or asked too fast: says nothing against the link that led there, as long as nobody is signed in. */
@@ -158,7 +160,7 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     if (found) workspaces.add(found);
   };
 
-  const record = async (page: Page, observation: Observation, signals: SignalCollector, at: { signedIn: boolean; reasoning: string; checks: Check[]; linked: boolean; turnedAway?: boolean }) => {
+  const record = async (page: Page, observation: Observation, signals: SignalCollector, at: { signedIn: boolean; reasoning: string; checks: Check[]; linked: boolean; turnedAway?: boolean; firstLoad?: Step["load"] }) => {
     const index = steps.length;
     let screenshotPath: string | undefined;
     if (o.artifacts) {
@@ -177,7 +179,7 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
     for (const c of fresh) made.add(`${c.check}:${c.subject}`);
     const answered = at.turnedAway || at.checks.some((c) => c.check === "broken_link" && path === c.subject);
     const own = signals.drain().filter((s) => !(answered && s.kind === "http_error" && pathOf(s.requestUrl) === path));
-    const step: Step = { index, observation, action: { type: "goto", path }, reasoning: at.reasoning, signals: [...own, ...fresh], ...(at.linked ? {} : { guessedUrl: true }), ...(screenshotPath ? { screenshotPath } : {}), ...(load ? { load } : {}) };
+    const step: Step = { index, observation, action: { type: "goto", path }, reasoning: at.reasoning, signals: [...own, ...fresh], ...(at.linked ? {} : { guessedUrl: true }), ...(screenshotPath ? { screenshotPath } : {}), ...(at.firstLoad && at.firstLoad !== load ? { firstLoad: at.firstLoad } : {}), ...(load ? { load } : {}) };
     steps.push(step);
     count[at.signedIn ? "in" : "out"]++;
     await o.onStep?.(step);
@@ -231,8 +233,10 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
         stopped = true;
         break;
       }
-      const roomy = queue.findIndex((t) => (folders.get(folderOf(t.path)) ?? 0) < PER_FOLDER);
-      const target = queue.splice(Math.max(roomy, 0), 1)[0];
+      // New kinds of page first: second loans and items took the last places, and Reports went unseen (2026-12-25).
+      const has = (t: Target) => (folders.get(folderOf(t.path)) ?? 0) < PER_FOLDER;
+      const fresh = queue.findIndex((t) => has(t) && !here.has(pageKind(t.path)));
+      const target = queue.splice(Math.max(fresh >= 0 ? fresh : queue.findIndex(has), 0), 1)[0];
       const kind = pageKind(target.path);
       if ((here.get(kind) ?? 0) >= PER_KIND || (signedIn && publicPages.has(target.path) && target.path !== starts[0].path)) continue;
       if (opened >= limit) {
@@ -304,7 +308,14 @@ export async function runSweep(o: SweepOptions): Promise<Session> {
       }
       opened++;
       left.delete(target.path);
-      await record(page, observation, signals, { signedIn, reasoning: signedIn ? "Page check, signed in." : "Page check, signed out.", checks, linked: !!target.from || target.path === "/", turnedAway: expected });
+      const firstLoad = signals.load;
+      const again = !missing && status < 400 && !elsewhere && (firstLoad?.ms ?? 0) >= TWICE_FROM_MS;
+      if (again) {
+        await open(page, target.path);
+        await signals.answers(o.shouldStop);
+        await settle(page);
+      }
+      await record(page, observation, signals, { signedIn, reasoning: signedIn ? "Page check, signed in." : "Page check, signed out.", checks, linked: !!target.from || target.path === "/", turnedAway: expected, ...(again ? { firstLoad } : {}) });
       if (missing || status >= 400) continue;
       for (const { to, text, shows } of links) {
         if (!shows) {

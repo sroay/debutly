@@ -78,6 +78,11 @@ export class Coverage {
     return [...this.linked].filter(([kind]) => !this.pages.has(kind)).map(([, path]) => path);
   }
 
+  /** Every page some link led to, opened or not. */
+  get links(): string[] {
+    return [...this.linked.values()];
+  }
+
   get opened(): string[] {
     return [...this.pages.keys()];
   }

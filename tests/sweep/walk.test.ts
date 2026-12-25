@@ -239,3 +239,22 @@ it("doesn't take a React form for one that puts the password in the address", as
   expect(detectFindings([check]).map((f) => f.title).filter((t) => /put the password/.test(t))).toEqual(["The form on /plain would put the password in the address"]);
   await app.close();
 }, 60_000);
+
+it("opens every kind of page before a second of one kind, and a slow page twice (2026-12-25)", async () => {
+  const items = Array.from({ length: 30 }, (_, i) => `/part-${i % 15}/${i}`);
+  const app = await startSmallApp((path) => {
+    if (path === "/") return { body: `<h1>Home</h1>${items.map((p) => link(p, "Item")).join("")}${Array.from({ length: 20 }, (_, i) => link(`/page${"abcdefghijklmnopqrst"[i]}`, "Page")).join("")}${link("/reports", "Reports")}` };
+    if (path === "/reports") {
+      const until = Date.now() + 3_100;
+      while (Date.now() < until); // the whole app is busy, as with a heavy query
+    }
+    return { body: `<h1>${path}</h1>` };
+  });
+  const check = await runSweep({ browser, origin: app.url, persona: checker });
+  await app.close();
+  const paths = check.steps.map(pathOf);
+  expect(paths).toContain("/reports");
+  expect(app.seen.filter((s) => s.path === "/reports")).toHaveLength(2);
+  expect(paths.filter((p) => p === "/reports")).toHaveLength(1);
+  expect(detectFindings([check]).map((f) => f.title)).toEqual(expect.arrayContaining([expect.stringMatching(/^\/reports takes 3\.\d s to load, every time$/)]));
+}, 120_000);

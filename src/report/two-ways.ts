@@ -156,14 +156,17 @@ export function renderTested(sessions: Session[]): string[] {
     const cover = new Coverage();
     const origin = URL.canParse(s.steps[0]?.observation.url ?? "") ? new URL(s.steps[0].observation.url).origin : "";
     const tried = new Set<string>();
-    for (const st of s.steps) {
+    for (const [i, st] of s.steps.entries()) {
       if (!st.observation.url.startsWith(origin)) continue;
       cover.see(st.observation);
+      const path = pathOf(st.observation.url);
+      // Turned away at the door, a viewer hasn't seen the page.
+      const refused = s.steps[i - 1]?.signals.some((g) => g.kind === "http_error" && (g.status === 401 || g.status === 403) && pathOf(g.requestUrl) === path);
+      if (!refused) opened.add(pageKind(path));
       cover.act(st.observation, st.action);
       if ("id" in st.action) tried.add(`${pageKind(pathOf(st.observation.url))} ${pressed({ ...st, action: { type: "click", id: st.action.id } })}`);
     }
-    for (const p of cover.opened) opened.add(p);
-    for (const p of cover.unopened()) linked.set(pageKind(p), p);
+    for (const p of cover.links) linked.set(pageKind(p), p);
     if (s.tester) lines.push(...testerLines(s, cover, tried.size));
   }
   const missed = [...linked].filter(([kind]) => !opened.has(kind)).map(([, path]) => path);
